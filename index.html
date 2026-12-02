@@ -11,37 +11,50 @@
     --rec:#ff4d4d; --accent:#ffb020;
   }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
-  html,body{margin:0; background:var(--bg); color:var(--text);
+  html,body{margin:0; height:100%; overflow:hidden; overscroll-behavior:none; background:var(--bg); color:var(--text);
     font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  body{max-width:640px; margin:0 auto; padding:0 10px 90px; touch-action:manipulation}
+  /* Die Seite selbst scrollt nie: Kopfzeile, eine Ansicht, Reiterleiste */
+  body{display:flex; flex-direction:column; height:100vh; height:100dvh; max-width:640px; margin:0 auto; padding:0 8px;
+    touch-action:manipulation}
   button,select,input{font:inherit; color:inherit}
   button{border:0; border-radius:10px; background:var(--line); padding:0; cursor:pointer}
   button:active{filter:brightness(1.3)}
   button:disabled,select:disabled,input:disabled{opacity:.4}
 
-  /* Transport */
-  header{position:sticky; top:0; z-index:5; background:var(--bg);
-    display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--line)}
-  #play{width:64px; height:64px; border-radius:50%; background:var(--accent); color:#000; font-size:26px; flex:none}
+  /* Kopfzeile */
+  header{flex:none; display:flex; align-items:center; gap:12px; padding:8px 0; border-bottom:1px solid var(--line)}
+  #play{width:60px; height:60px; border-radius:50%; background:var(--accent); color:#000; font-size:24px; flex:none}
   #play.on{background:#fff}
   #count{flex:1; min-width:0}
-  #beatNum{font-size:40px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums}
-  #beatNum small{font-size:14px; font-weight:500; color:var(--dim); margin-left:8px}
-  #dots{display:flex; gap:5px; margin-top:8px; flex-wrap:wrap}
-  #dots i{width:14px; height:14px; border-radius:50%; background:var(--line)}
+  #beatNum{font-size:34px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums}
+  #beatNum small{font-size:13px; font-weight:500; color:var(--dim); margin-left:8px}
+  #dots{display:flex; gap:5px; margin-top:7px; flex-wrap:wrap}
+  #dots i{width:13px; height:13px; border-radius:50%; background:var(--line)}
   #dots i.on{background:var(--accent)}
   #dots i.on.one{background:#fff}
   #dots.cin i.on{background:var(--rec)}
+  #bpmChip{flex:none; width:66px; height:60px; font-size:22px; font-weight:700; line-height:1.1}
+  #bpmChip small{display:block; font-size:11px; font-weight:500; color:var(--dim)}
+
+  /* Ansichten und Reiter */
+  main{flex:1; min-height:0}
+  .view{display:none; height:100%}
+  .view.on{display:block}
+  .view.scroll{overflow-y:auto; padding-bottom:10px}
+  #tabs{flex:none; display:flex; gap:6px; padding:6px 0 calc(6px + env(safe-area-inset-bottom))}
+  #tabs button{flex:1; height:46px; font-weight:600; font-size:14px}
+  #tabs button.on{background:var(--accent); color:#000}
 
   /* Einstellungen */
-  .panel{background:var(--panel); border-radius:14px; padding:12px; margin-top:10px}
+  .panel{background:var(--panel); border-radius:14px; padding:12px; margin-top:8px}
+  .panel h2{font-size:15px; margin:0 0 8px}
   .grid{display:grid; grid-template-columns:1fr 1fr; gap:10px}
   label{display:block; font-size:12px; color:var(--dim); margin-bottom:4px}
   select,input[type=number]{width:100%; height:44px; background:var(--bg); border:1px solid var(--line);
     border-radius:10px; padding:0 10px; text-align:center}
   .bpm{display:flex; gap:6px}
-  .bpm button{width:44px; height:44px; font-size:20px; flex:none}
-  .bpm input{flex:1; min-width:0; font-size:18px; font-weight:600}
+  .bpm button{width:52px; height:52px; font-size:20px; flex:none}
+  .bpm input{flex:1; min-width:0; height:52px; font-size:22px; font-weight:700}
   .full{grid-column:1 / -1}
   .hint{font-size:12px; color:var(--dim); margin-top:8px}
   input[type=range]{width:100%; height:32px; margin:0; accent-color:var(--accent)}
@@ -50,57 +63,69 @@
   .row{display:flex; gap:8px; align-items:center}
   .row button{height:44px; padding:0 12px; flex:none}
   .row > div{flex:1; min-width:0}
-  summary{cursor:pointer; font-weight:600; padding:4px 0}
+  .chk{display:flex; align-items:center; gap:10px; margin-top:12px; font-size:14px; color:var(--text)}
+  .chk input{width:22px; height:22px; accent-color:var(--accent); flex:none}
+  .fxr{margin-top:10px}
+  .btns{display:flex; gap:8px; margin-top:8px}
+  .btns button{flex:1; height:46px; padding:0 4px}
 
-  /* Spuren */
-  .track{display:grid; grid-template-columns:56px 1fr 44px 44px; gap:8px; align-items:center;
-    background:var(--panel); border-radius:14px; padding:8px; margin-top:8px; border:2px solid transparent}
-  .track .rec{width:56px; height:56px; border-radius:50%; background:var(--bg); border:2px solid var(--line);
-    font-weight:700; font-size:13px; color:var(--rec)}
+  /* Spuren: füllen die ganze Looper-Ansicht */
+  #tracks{height:100%; display:flex; flex-direction:column; gap:6px; padding:6px 0; overflow-y:auto}
+  .track{flex:1 1 0; min-height:72px; display:grid; grid-template-columns:64px 1fr 44px; gap:8px;
+    background:var(--panel); border-radius:14px; padding:6px; border:2px solid transparent}
+  .tcl{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:0}
+  .tcl select{width:64px; height:26px; font-size:12px; padding:0 2px; border-radius:8px; appearance:none; -webkit-appearance:none}
+  .tcm{display:flex; flex-direction:column; min-width:0; min-height:0}
+  .tcr{display:flex; flex-direction:column; gap:5px; min-height:0}
+  .tcr .sq{flex:1; width:44px; min-height:0; font-weight:700}
+  .track .rec{width:46px; height:46px; flex:none; border-radius:50%; background:var(--bg); border:2px solid var(--line);
+    font-weight:700; font-size:12px; color:var(--rec)}
   .track .rec::before{content:"REC"}
   .track.armed{border-color:var(--accent)}
   .track.armed .rec{animation:blink .4s infinite alternate; border-color:var(--accent)}
   .track.recording{border-color:var(--rec)}
   .track.sel{border-color:#fff}
-  .chk{display:flex; align-items:center; gap:10px; margin-top:12px; font-size:14px; color:var(--text)}
-  .chk input{width:22px; height:22px; accent-color:var(--accent); flex:none}
   .track.recording .rec{background:var(--rec); color:#fff; border-color:var(--rec)}
   .track.recording .rec::before,.track.armed .rec::before{content:"■"; font-size:18px}
   @keyframes blink{to{opacity:.35}}
-  .wave{position:relative; height:44px; touch-action:pan-y; cursor:ew-resize; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; background:var(--bg); border-radius:8px; overflow:hidden}
-  .wave canvas{width:100%; height:100%; display:block}
-  .wave b{position:absolute; left:6px; top:2px; font-size:11px; color:var(--dim); font-weight:600}
+  .wave{position:relative; flex:1; min-height:28px; touch-action:pan-y; cursor:ew-resize; user-select:none;
+    -webkit-user-select:none; -webkit-touch-callout:none; background:var(--bg); border-radius:8px; overflow:hidden}
+  .wave canvas{position:absolute; inset:0; width:100%; height:100%; display:block}
+  .wave b{position:absolute; left:6px; top:2px; font-size:11px; color:var(--text); font-weight:600;
+    background:rgba(20,22,26,.7); border-radius:4px; padding:0 4px}
   .wave u{position:absolute; top:0; bottom:0; width:2px; background:#fff; left:0; display:none}
   .running .wave u{display:block}
-  .track .sq{width:44px; height:44px; font-weight:700}
   .track .mute.on{background:var(--accent); color:#000}
-  .track input[type=range]{height:30px; flex:1; min-width:0}
-  .tl{display:flex; gap:8px; align-items:center; margin-top:4px}
-  .tl select{width:92px; height:30px; font-size:13px; padding:0 4px; flex:none}
+  .tcm .rg{flex:none; padding:3px 0}
+  .tcm input[type=range]{height:22px}
 
-  footer{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap}
-  footer button{flex:1 1 30%; height:46px; padding:0 8px}
-  #selBar{position:fixed; left:10px; right:10px; bottom:14px; max-width:620px; margin:0 auto; z-index:8;
+  /* Regler reagieren nur auf seitliches Ziehen, nicht auf Antippen oder Scrollen */
+  .rg{touch-action:pan-y; flex:1; min-width:0; padding:5px 0; cursor:ew-resize}
+  .rg input{pointer-events:none; display:block; width:100%}
+  .rg.act input{filter:brightness(1.4)}
+
+  /* Spur-Fenster */
+  #sheet{position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; z-index:20; align-items:flex-end}
+  #sheet.on{display:flex}
+  #sheet .box{background:var(--panel); width:100%; max-width:640px; margin:0 auto; border-radius:18px 18px 0 0;
+    padding:14px 14px 22px; max-height:94vh; overflow-y:auto; overscroll-behavior:contain}
+  #sheet h3{margin:0; font-size:17px; flex:1}
+  #shTabs{display:flex; gap:6px; margin-top:10px}
+  #shTabs button{flex:1; height:42px; font-weight:600}
+  #shTabs button.on{background:var(--accent); color:#000}
+  .shv{display:none} .shv.on{display:block}
+  #shBake{background:var(--accent); color:#000; font-weight:700}
+  #fxTr .fxr{display:flex; align-items:center; gap:8px; margin-top:2px}
+  #fxTr .fxr label{width:42%; margin:0; flex:none; font-size:13px; color:var(--text)}
+  #fxTr .fxr label span{color:var(--dim)}
+
+  #selBar{position:fixed; left:10px; right:10px; bottom:66px; max-width:620px; margin:0 auto; z-index:8;
     display:none; align-items:center; gap:10px; background:#fff; color:#000; border-radius:14px; padding:8px 8px 8px 14px}
   #selBar.on{display:flex}
   #selBar span{flex:1; font-size:14px; font-weight:600}
   #selBar button{width:52px; height:48px; font-size:24px; font-weight:700; color:#fff; flex:none}
   #selOk{background:#1e9e55} #selX{background:#555}
-  .fxr{margin-top:10px}
-  .btns{display:flex; gap:8px; margin-top:8px}
-  .btns button{flex:1; height:46px; padding:0 4px}
-  #sheet{position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; z-index:20; align-items:flex-end}
-  #sheet.on{display:flex}
-  #sheet .box{background:var(--panel); width:100%; max-width:640px; margin:0 auto; border-radius:18px 18px 0 0; padding:16px 14px 26px;
-    max-height:88vh; overflow-y:auto; overscroll-behavior:contain}
-  #sheet h4{margin:18px 0 0; font-size:14px; color:var(--accent)}
-  #shBake{background:var(--accent); color:#000; font-weight:700}
-  /* Regler reagieren nur auf seitliches Ziehen, nicht auf Antippen oder Scrollen */
-  .rg{touch-action:pan-y; flex:1; min-width:0; padding:5px 0; cursor:ew-resize}
-  .rg input{pointer-events:none; display:block; width:100%}
-  .rg.act input{filter:brightness(1.4)}
-  #sheet h3{margin:0; font-size:17px; flex:1}
-  #toast{position:fixed; left:10px; right:10px; bottom:84px; background:#fff; color:#000; padding:12px 14px;
+  #toast{position:fixed; left:10px; right:10px; bottom:132px; background:#fff; color:#000; padding:12px 14px;
     border-radius:12px; font-size:14px; display:none; z-index:30; max-width:620px; margin:0 auto}
 </style>
 </head>
@@ -112,108 +137,135 @@
     <div id="beatNum">–<small id="barTxt"></small></div>
     <div id="dots"></div>
   </div>
+  <button id="bpmChip" aria-label="Tempo einstellen">100<small>BPM</small></button>
 </header>
 
-<div class="panel">
-  <div class="grid">
-    <div class="full">
-      <label>Tempo (BPM)</label>
-      <div class="bpm">
-        <button id="bpmDn" class="lock">−</button>
-        <input id="bpm" class="lock" type="number" min="40" max="240" inputmode="numeric">
-        <button id="bpmUp" class="lock">+</button>
+<main>
+  <!-- Looper: alle sechs Spuren auf einem Bildschirm, ohne Scrollen -->
+  <section class="view on" id="v-loop"><div id="tracks"></div></section>
+
+  <section class="view scroll" id="v-tempo">
+    <div class="panel">
+      <div class="grid">
+        <div class="full">
+          <label>Tempo (BPM)</label>
+          <div class="bpm">
+            <button id="bpmDn10">−10</button><button id="bpmDn">−1</button>
+            <input id="bpm" type="number" min="40" max="240" inputmode="numeric">
+            <button id="bpmUp">+1</button><button id="bpmUp10">+10</button>
+          </div>
+        </div>
+        <div>
+          <label>Zählzeiten pro Takt</label>
+          <select id="beats"></select>
+        </div>
+        <div>
+          <label>Einzähler</label>
+          <select id="countIn">
+            <option value="0">kein</option>
+            <option value="1">1 Takt</option>
+            <option value="2">2 Takte</option>
+          </select>
+        </div>
+        <div class="full">
+          <label>Metronom</label>
+          <select id="metro">
+            <option value="on">an</option>
+            <option value="count">nur Einzähler</option>
+            <option value="off">aus</option>
+          </select>
+        </div>
       </div>
+      <div class="hint" id="loopInfo"></div>
     </div>
-    <div>
-      <label>Zählzeiten pro Takt</label>
-      <select id="beats" class="lock"></select>
-    </div>
-    <div>
-      <label>Einzähler</label>
-      <select id="countIn">
-        <option value="0">kein</option>
-        <option value="1">1 Takt</option>
-        <option value="2">2 Takte</option>
-      </select>
-    </div>
-    <div>
-      <label>Metronom</label>
-      <select id="metro">
-        <option value="on">an</option>
-        <option value="count">nur Einzähler</option>
-        <option value="off">aus</option>
-      </select>
-    </div>
-  </div>
-  <div class="hint" id="loopInfo"></div>
-</div>
+  </section>
 
-<details class="panel">
-  <summary>Mikrofon, Ausgabe &amp; Latenz</summary>
-  <div class="row" style="margin-top:8px">
-    <div>
-      <label>Eingang</label>
-      <select id="device"><option value="">– noch nicht aktiviert –</option></select>
+  <section class="view scroll" id="v-fx">
+    <div class="panel">
+      <h2>Globale Effekte (alle Spuren)</h2>
+      <div id="fxOut"></div>
+      <div class="hint">Wirken live auf die Summe aller Spuren, nicht auf das Metronom. Ein Begrenzer am Ausgang verhindert
+        Übersteuern. Im WAV-Export sind sie nicht enthalten. Die Effekte einzelner Spuren findest du über ⋯ an der Spur.</div>
     </div>
-    <button id="micOn" style="align-self:flex-end">Aktivieren</button>
-  </div>
-  <div class="fxr"><label>Ausgabe (Lautsprecher / Kopfhörer)</label>
-    <select id="outDev" disabled><option value="">– erst Mikrofon aktivieren –</option></select></div>
-  <div class="hint" id="outHint"></div>
-  <div id="meter"><i></i></div>
-  <div class="fxr"><label>Eingangspegel: <span id="inGainTxt"></span> %</label>
-    <input id="inGain" type="range" min="0" max="400" step="5"></div>
-  <label class="chk"><input id="mon" type="checkbox"> Mithören (nur mit Kopfhörer, kommt leicht verzögert)</label>
-  <label class="chk"><input id="aec" type="checkbox"> Lautsprecher-Echo filtern (ohne Kopfhörer)</label>
-  <div class="hint">Lässt den Browser das herausrechnen, was gerade aus dem Lautsprecher kommt. Der Filter ist für
-    Sprache gebaut und kann Instrumente dünner oder abgehackt klingen lassen. Danach Latenz neu messen.</div>
-  <div class="row" style="margin-top:12px">
-    <div>
-      <label>Latenzausgleich: <span id="latTxt"></span> ms</label>
-      <input id="lat" type="range" min="0" max="500" step="5">
+  </section>
+
+  <section class="view scroll" id="v-set">
+    <div class="panel">
+      <h2>Mikrofon</h2>
+      <div class="row">
+        <div>
+          <label>Eingang</label>
+          <select id="device"><option value="">– noch nicht aktiviert –</option></select>
+        </div>
+        <button id="micOn" style="align-self:flex-end">Aktivieren</button>
+      </div>
+      <div id="meter"><i></i></div>
+      <div class="fxr"><label>Eingangspegel: <span id="inGainTxt"></span> %</label>
+        <input id="inGain" type="range" min="0" max="400" step="5"></div>
+      <label class="chk"><input id="mon" type="checkbox"> Mithören (nur mit Kopfhörer, kommt leicht verzögert)</label>
+      <label class="chk"><input id="aec" type="checkbox"> Lautsprecher-Echo filtern (ohne Kopfhörer)</label>
+      <div class="hint">Der Echo-Filter ist für Sprache gebaut und kann Instrumente dünner klingen lassen. Danach Latenz neu messen.</div>
     </div>
-    <button id="calib" style="align-self:flex-end">Messen</button>
-  </div>
-  <div class="hint">Klingen Aufnahmen zu spät, Wert erhöhen. „Messen" spielt einen Klick über den Lautsprecher
-    und misst die Verzögerung – dafür Kopfhörer abziehen und Lautstärke aufdrehen.</div>
-</details>
+    <div class="panel">
+      <h2>Ausgabe und Latenz</h2>
+      <label>Ausgabe (Lautsprecher / Kopfhörer)</label>
+      <select id="outDev" disabled><option value="">– erst Mikrofon aktivieren –</option></select>
+      <div class="hint" id="outHint"></div>
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label>Latenzausgleich: <span id="latTxt"></span> ms</label>
+          <input id="lat" type="range" min="0" max="500" step="5">
+        </div>
+        <button id="calib" style="align-self:flex-end">Messen</button>
+      </div>
+      <div class="hint">Klingen Aufnahmen zu spät, Wert erhöhen. „Messen" spielt einen Klick über den Lautsprecher
+        und misst die Verzögerung – dafür Kopfhörer abziehen und Lautstärke aufdrehen.</div>
+    </div>
+    <div class="panel">
+      <h2>Projekt</h2>
+      <div class="btns" style="margin-top:0">
+        <button id="export">Mix als WAV</button>
+        <button id="clearAll">Alle Spuren leeren</button>
+      </div>
+      <div class="hint">Bedienung: Wellenform seitlich ziehen verschiebt die Spur gegen die Taktlinien. Spur gedrückt halten,
+        weitere antippen, dann ✓ fasst Spuren zusammen. ⋯ öffnet Effekte, Feinverschiebung, Rückgängig und Leeren.
+        Alle Regler bewegen sich nur beim seitlichen Ziehen.</div>
+    </div>
+  </section>
+</main>
 
-<details class="panel">
-  <summary>Globale Effekte (alle Spuren)</summary>
-  <div id="fxOut"></div>
-  <div class="hint">Wirken live auf die Summe aller Spuren, nicht auf das Metronom. Ein Begrenzer am Ausgang verhindert
-    Übersteuern. Im WAV-Export sind sie nicht enthalten. Die Effekte einzelner Spuren findest du über ⋯ an der Spur.</div>
-</details>
-
-<div id="tracks"></div>
-
-<footer>
-  <button id="export">Mix als WAV</button>
-  <button id="clearAll">Alle Spuren leeren</button>
-</footer>
-
-<div class="hint" style="margin-top:10px">Wellenform seitlich ziehen verschiebt die Spur. ⋯ öffnet Effekte, Feinverschiebung, Rückgängig und Leeren der Spur. Alle Regler bewegen sich nur beim seitlichen Ziehen. Spuren zusammenfassen: eine belegte Spur gedrückt halten, weitere antippen, dann ✓.</div>
+<nav id="tabs">
+  <button data-v="loop" class="on">Looper</button>
+  <button data-v="tempo">Tempo</button>
+  <button data-v="fx">Effekte</button>
+  <button data-v="set">Audio</button>
+</nav>
 
 <div id="sheet"><div class="box">
   <div class="row"><h3 id="shTitle"></h3><button id="shClose">Schließen</button></div>
-  <h4>Verschieben</h4>
-  <div class="fxr" style="margin-top:4px"><label>Verschiebung: <span id="shNudgeTxt"></span></label></div>
-  <div class="btns">
-    <button data-b="-1">− 1 Zählzeit</button><button data-n="0">Zurück auf 0</button><button data-b="1">+ 1 Zählzeit</button>
+  <div id="shTabs"><button data-s="A" class="on">Spur</button><button data-s="B">Effekte</button></div>
+
+  <div class="shv on" id="shA">
+    <div class="fxr"><label>Verschiebung: <span id="shNudgeTxt"></span></label></div>
+    <div class="btns">
+      <button data-b="-1">− 1 Zählzeit</button><button data-n="0">Zurück auf 0</button><button data-b="1">+ 1 Zählzeit</button>
+    </div>
+    <div class="btns">
+      <button data-n="-10">−10 ms</button><button data-n="-1">−1 ms</button><button data-n="1">+1 ms</button><button data-n="10">+10 ms</button>
+    </div>
+    <div class="hint">Grob verschieben: Wellenform der Spur nach links oder rechts ziehen. Was hinten hinausgeschoben wird,
+      kommt vorne wieder herein.</div>
+    <div class="btns" style="margin-top:16px">
+      <button id="shUndo">Rückgängig</button>
+      <button id="shClear">Spur leeren</button>
+    </div>
   </div>
-  <div class="btns">
-    <button data-n="-10">−10 ms</button><button data-n="-1">−1 ms</button><button data-n="1">+1 ms</button><button data-n="10">+10 ms</button>
-  </div>
-  <div class="hint">Grob verschieben: Wellenform der Spur mit dem Finger nach links oder rechts ziehen. Hier geht es
-    schrittweise. Was hinten hinausgeschoben wird, kommt vorne wieder herein.</div>
-  <h4>Effekte dieser Spur</h4>
-  <div id="fxTr"></div>
-  <div class="btns"><button id="shBake">Übernehmen</button></div>
-  <div class="hint">Die Aufnahme bleibt trocken, die Effekte sind eine Vorschau und jederzeit änderbar. Erst „Übernehmen"
-    rechnet sie fest in die Spur ein und stellt die Regler zurück. „Rückgängig" holt den Zustand davor wieder.</div>
-  <div class="btns" style="margin-top:14px">
-    <button id="shUndo">Rückgängig</button>
-    <button id="shClear">Spur leeren</button>
+
+  <div class="shv" id="shB">
+    <div id="fxTr"></div>
+    <div class="btns"><button id="shBake">Übernehmen</button></div>
+    <div class="hint">Vorschau, jederzeit änderbar. Erst „Übernehmen" rechnet die Effekte fest in die Spur ein.
+      „Rückgängig" im Reiter Spur holt den Zustand davor wieder.</div>
   </div>
 </div></div>
 
@@ -807,29 +859,50 @@ function toast(msg){
   clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', 5000);
 }
 function applyGain(tr){ if (tr.gain) tr.gain.gain.value = tr.muted ? 0 : tr.vol; }
+// Raster: helle Linien an den Taktanfängen, schwache an den Zählzeiten. Es bleibt stehen,
+// während die Wellenform beim Verschieben darunter wandert.
+function drawGrid(g, tr, w, h, dpr, bars){
+  const beats = tr.bars * cfg.beats, bw = w / beats, lw = Math.max(1, Math.round(dpr));
+  for (let k = 1; k < beats; k++){
+    const isBar = k % cfg.beats === 0;
+    if (isBar !== bars) continue;
+    if (!isBar && bw < 5 * dpr) continue;           // zu dicht: nur Taktlinien
+    g.fillStyle = isBar ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.2)';
+    g.fillRect(Math.round(k * bw) - (isBar ? lw : 0), 0, isBar ? 2 * lw : lw, h);
+  }
+}
 function drawWave(tr){
   const c = tr.canvas, dpr = window.devicePixelRatio || 1;
+  if (!c.clientWidth || !c.clientHeight) return;      // Ansicht gerade nicht sichtbar
   const w = c.width = Math.max(1, Math.round(c.clientWidth * dpr));
   const h = c.height = Math.max(1, Math.round(c.clientHeight * dpr));
   const g = c.getContext('2d'); g.clearRect(0, 0, w, h);
-  if (!tr.buffer){ tr.peaks = null; tr.peaksBuf = null; return; }
-  if (!tr.peaks || tr.peaksBuf !== tr.buffer || tr.peaks.length !== w){
-    const d = tr.buffer.getChannelData(0), step = d.length / w, pk = new Float32Array(w);
-    for (let x = 0; x < w; x++){
-      let p = 0;
-      const a = Math.floor(x * step), b = Math.min(d.length, Math.floor((x + 1) * step) + 1);
-      for (let i = a; i < b; i++){ const v = Math.abs(d[i]); if (v > p) p = v; }
-      pk[x] = p;
+  drawGrid(g, tr, w, h, dpr, false);
+  if (tr.buffer){
+    if (!tr.peaks || tr.peaksBuf !== tr.buffer || tr.peaks.length !== w){
+      const d = tr.buffer.getChannelData(0), step = d.length / w, pk = new Float32Array(w);
+      for (let x = 0; x < w; x++){
+        let p = 0;
+        const a = Math.floor(x * step), b = Math.min(d.length, Math.floor((x + 1) * step) + 1);
+        for (let i = a; i < b; i++){ const v = Math.abs(d[i]); if (v > p) p = v; }
+        pk[x] = p;
+      }
+      tr.peaks = pk; tr.peaksBuf = tr.buffer;
     }
-    tr.peaks = pk; tr.peaksBuf = tr.buffer;
-  }
-  const sh = Math.round(tr.nudge / trackMs(tr) * w);   // Bild wandert mit der Verschiebung
-  g.fillStyle = tr.color;
-  for (let x = 0; x < w; x++){
-    const p = tr.peaks[(((x - sh) % w) + w) % w];
-    const bar = Math.max(1, Math.min(1, p * 1.5) * h);
-    g.fillRect(x, (h - bar) / 2, 1, bar);
-  }
+    const sh = Math.round(tr.nudge / trackMs(tr) * w);   // Bild wandert mit der Verschiebung
+    g.fillStyle = tr.color;
+    for (let x = 0; x < w; x++){
+      const p = tr.peaks[(((x - sh) % w) + w) % w];
+      const bar = Math.max(1, Math.min(1, p * 1.5) * h);
+      g.fillRect(x, (h - bar) / 2, 1, bar);
+    }
+  } else { tr.peaks = null; tr.peaksBuf = null; }
+  drawGrid(g, tr, w, h, dpr, true);                     // Taktlinien liegen über der Wellenform
+}
+function showTab(v){
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === 'v-' + v));
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v === 'loop') requestAnimationFrame(() => tracks.forEach(drawWave));
 }
 function buildDots(){
   const el = $('dots'); el.innerHTML = '';
@@ -841,8 +914,9 @@ function updateUI(){
   $('lat').value = cfg.latency; $('latTxt').textContent = cfg.latency;
   $('inGain').value = cfg.inGain; $('inGainTxt').textContent = cfg.inGain;
   const sec = (cfg.beats * 60 / cfg.bpm).toFixed(2).replace('.', ',');
-  $('loopInfo').textContent = 'Ein Takt dauert ' + sec + ' s · Länge je Spur unten einstellbar' +
+  $('loopInfo').textContent = 'Ein Takt dauert ' + sec + ' s · Länge stellst du an jeder Spur ein' +
     (hasAudio() ? ' · Bei belegten Spuren: Tempo ändert auch die Tonhöhe; eine Spur verlängern wiederholt die Aufnahme, verkürzen schneidet hinten ab.' : '');
+  $('bpmChip').firstChild.nodeValue = String(cfg.bpm);
   $('play').textContent = running ? '■' : '▶';
   $('play').classList.toggle('on', running);
   document.body.classList.toggle('running', running);
@@ -883,8 +957,7 @@ function setNudge(v){
   drawWave(tr); updateUI();
 }
 const FX_UI = {
-  track: [['lowcut','Low-Cut (Rumpeln entfernen)',0,400,'Hz'],
-          ['eqLo','EQ Bässe (200 Hz)',-18,18,'dB'], ['eqMid','EQ Mitten (1 kHz)',-18,18,'dB'], ['eqHi','EQ Höhen (4 kHz)',-18,18,'dB'],
+  track: [['lowcut','Low-Cut',0,400,'Hz'], ['eqLo','Bässe',-18,18,'dB'], ['eqMid','Mitten',-18,18,'dB'], ['eqHi','Höhen',-18,18,'dB'],
           ['comp','Kompressor',0,100,'%'], ['drive','Verzerrung',0,100,'%'], ['echo','Echo',0,100,'%'], ['verb','Hall',0,100,'%']],
   fxOut: [['vol','Gesamtlautstärke',0,150,'%'], ['filter','Filter (links dumpf, rechts dünn)',-100,100,''],
           ['echo','Echo',0,100,'%'], ['verb','Hall',0,100,'%']]
@@ -984,6 +1057,7 @@ function changeTiming(apply, mode, single){
   applyFx();
   tracks.forEach(tr => { if (tr.chain) setChain(ctx, tr.chain, tr.fx, false); });   // Echo-Zeit folgt dem Tempo
   saveCfg(); buildDots(); updateUI();
+  tracks.forEach(drawWave);   // Raster folgt Zählzeiten und Spurlänge
   if (!single && wasRunning) start(false).catch(e => toast(e.message));
 }
 function setBpm(v){
@@ -1036,12 +1110,12 @@ function frame(){
     const el = document.createElement('div');
     el.className = 'track';
     el.innerHTML =
-      '<button class="rec" aria-label="Aufnahme Spur ' + (i + 1) + '"></button>' +
-      '<div><div class="wave"><canvas></canvas><b>' + (i + 1) + '</b><u></u></div>' +
-      '<div class="tl"><select aria-label="Länge der Spur in Takten"></select>' +
-      '<input type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke"></div></div>' +
-      '<button class="sq mute" aria-label="Stumm">M</button>' +
-      '<button class="sq more" aria-label="Spur-Optionen">⋯</button>';
+      '<div class="tcl"><button class="rec" aria-label="Aufnahme Spur ' + (i + 1) + '"></button>' +
+      '<select aria-label="Länge der Spur in Takten"></select></div>' +
+      '<div class="tcm"><div class="wave"><canvas></canvas><b></b><u></u></div>' +
+      '<input type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke"></div>' +
+      '<div class="tcr"><button class="sq mute" aria-label="Stumm">M</button>' +
+      '<button class="sq more" aria-label="Spur-Optionen">⋯</button></div>';
     $('tracks').appendChild(el);
     const tr = { el, color: COLORS[i], bars: Number((cfg.tb && cfg.tb[i]) || cfg.bars) || 2, sel: el.querySelector('select'), buffer: null, gain: null, input: null, chain: null, sig: '', fx: Object.assign({}, TFX_DEF), busy: false, vol: 1, muted: false, nudge: 0, undo: null, label: el.querySelector('.wave b'), srcs: new Set(),
                  canvas: el.querySelector('canvas'), head: el.querySelector('u'), slider: el.querySelector('input') };
@@ -1105,6 +1179,15 @@ function frame(){
   $('play').onclick = () => { if (running) stop(); else start(false).catch(e => toast(e.message)); };
   $('bpm').onchange = e => setBpm(e.target.value);
   $('bpmDn').onclick = () => setBpm(cfg.bpm - 1);
+  $('bpmDn10').onclick = () => setBpm(cfg.bpm - 10);
+  $('bpmUp10').onclick = () => setBpm(cfg.bpm + 10);
+  $('bpmChip').onclick = () => showTab('tempo');
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.v));
+  document.querySelectorAll('#shTabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#shTabs button').forEach(x => x.classList.toggle('on', x === b));
+    $('shA').classList.toggle('on', b.dataset.s === 'A');
+    $('shB').classList.toggle('on', b.dataset.s === 'B');
+  });
   $('bpmUp').onclick = () => setBpm(cfg.bpm + 1);
   $('beats').onchange = e => changeTiming(() => { cfg.beats = Number(e.target.value); }, 'tile');
   $('countIn').onchange = e => { cfg.countIn = Number(e.target.value); saveCfg(); };
@@ -1170,6 +1253,7 @@ function frame(){
   document.querySelectorAll('input[type=range]').forEach(guardRange);
 
   buildDots(); updateUI(); frame();
+  requestAnimationFrame(() => tracks.forEach(drawWave));
 })();
 </script>
 </body>
