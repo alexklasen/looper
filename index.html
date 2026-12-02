@@ -74,7 +74,9 @@
   .running .wave u{display:block}
   .track .sq{width:44px; height:44px; font-weight:700}
   .track .mute.on{background:var(--accent); color:#000}
-  .track input[type=range]{height:24px; margin-top:2px}
+  .track input[type=range]{height:30px; flex:1; min-width:0}
+  .tl{display:flex; gap:8px; align-items:center; margin-top:4px}
+  .tl select{width:92px; height:30px; font-size:13px; padding:0 4px; flex:none}
 
   footer{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap}
   footer button{flex:1 1 30%; height:46px; padding:0 8px}
@@ -84,8 +86,15 @@
   #selBar span{flex:1; font-size:14px; font-weight:600}
   #selBar button{width:52px; height:48px; font-size:24px; font-weight:700; color:#fff; flex:none}
   #selOk{background:#1e9e55} #selX{background:#555}
+  .fxr{margin-top:10px}
+  .btns{display:flex; gap:8px; margin-top:8px}
+  .btns button{flex:1; height:46px; padding:0 4px}
+  #sheet{position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; z-index:20; align-items:flex-end}
+  #sheet.on{display:flex}
+  #sheet .box{background:var(--panel); width:100%; max-width:640px; margin:0 auto; border-radius:18px 18px 0 0; padding:16px 14px 26px}
+  #sheet h3{margin:0; font-size:17px; flex:1}
   #toast{position:fixed; left:10px; right:10px; bottom:84px; background:#fff; color:#000; padding:12px 14px;
-    border-radius:12px; font-size:14px; display:none; z-index:9; max-width:620px; margin:0 auto}
+    border-radius:12px; font-size:14px; display:none; z-index:30; max-width:620px; margin:0 auto}
 </style>
 </head>
 <body>
@@ -111,10 +120,6 @@
     <div>
       <label>Zählzeiten pro Takt</label>
       <select id="beats" class="lock"></select>
-    </div>
-    <div>
-      <label>Takte pro Loop</label>
-      <select id="bars" class="lock"></select>
     </div>
     <div>
       <label>Einzähler</label>
@@ -160,6 +165,21 @@
     und misst die Verzögerung – dafür Kopfhörer abziehen und Lautstärke aufdrehen.</div>
 </details>
 
+<details class="panel">
+  <summary>Eingangseffekte (werden mit aufgenommen)</summary>
+  <div id="fxIn"></div>
+  <label class="chk"><input id="mon" type="checkbox"> Mithören (nur mit Kopfhörer!)</label>
+  <div class="hint">Die Effekte liegen zwischen Mikrofon und Aufnahme und lassen sich danach nicht mehr entfernen.
+    Echo und Hall werden am Spur-Ende abgeschnitten. Mithören kommt über den Browser leicht verzögert an.</div>
+</details>
+
+<details class="panel">
+  <summary>Globale Effekte (alle Spuren)</summary>
+  <div id="fxOut"></div>
+  <div class="hint">Wirken live auf die Summe aller Spuren, nicht auf das Metronom. Ein Begrenzer am Ausgang verhindert
+    Übersteuern. Im WAV-Export sind sie nicht enthalten.</div>
+</details>
+
 <div id="tracks"></div>
 
 <footer>
@@ -167,7 +187,23 @@
   <button id="clearAll">Alle Spuren leeren</button>
 </footer>
 
-<div class="hint" style="margin-top:10px">Spuren zusammenfassen: eine belegte Spur gedrückt halten, weitere antippen, dann ✓.</div>
+<div class="hint" style="margin-top:10px">⋯ öffnet Versatz, Rückgängig und Leeren einer Spur. Spuren zusammenfassen: eine belegte Spur gedrückt halten, weitere antippen, dann ✓.</div>
+
+<div id="sheet"><div class="box">
+  <div class="row"><h3 id="shTitle"></h3><button id="shClose">Schließen</button></div>
+  <div class="fxr">
+    <label>Versatz: <span id="shNudgeTxt"></span></label>
+    <input id="shNudge" type="range" min="-200" max="200" step="1">
+  </div>
+  <div class="btns">
+    <button data-n="-10">−10</button><button data-n="-1">−1</button><button data-n="0">0</button><button data-n="1">+1</button><button data-n="10">+10</button>
+  </div>
+  <div class="hint">Schiebt die Spur in Millisekunden: Minus = früher, Plus = später. Die Aufnahme selbst bleibt unverändert.</div>
+  <div class="btns" style="margin-top:14px">
+    <button id="shUndo">Rückgängig</button>
+    <button id="shClear">Spur leeren</button>
+  </div>
+</div></div>
 
 <div id="selBar"><span id="selTxt"></span><button id="selOk" aria-label="Zusammenfassen">✓</button><button id="selX" aria-label="Abbrechen">✕</button></div>
 <div id="toast"></div>
@@ -180,26 +216,36 @@ const $ = id => document.getElementById(id);
 
 const cfg = { bpm:100, beats:4, bars:2, countIn:1, metro:'on', latency:120, aec:false };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('looperCfg') || '{}')); } catch(e){}
-function saveCfg(){ try { localStorage.setItem('looperCfg', JSON.stringify(cfg)); } catch(e){} }
+const FX_DEF = {
+  fxIn:  { gain:100, lowcut:0, comp:0, drive:0, echo:0, verb:0, div:'8' },
+  fxOut: { vol:100, filter:0, echo:0, verb:0, div:'8' }
+};
+cfg.fxIn  = Object.assign({}, FX_DEF.fxIn,  cfg.fxIn  || {});
+cfg.fxOut = Object.assign({}, FX_DEF.fxOut, cfg.fxOut || {});
+function saveCfg(){ if (tracks.length) cfg.tb = tracks.map(t => t.bars); try { localStorage.setItem('looperCfg', JSON.stringify(cfg)); } catch(e){} }
 
 let ctx = null, stream = null, micNode = null, capNode = null, master = null, clickGain = null;
 let running = false, origin = 0, nextBeat = 0, timer = null, wakeLock = null;
 let rec = null;   // laufende/vorgemerkte Aufnahme
 let cal = null;   // laufende Latenzmessung
 let level = 0;
+let fx = null;        // Effekt-Knoten
+let monitor = false;  // Eingang mithören
+let sheetI = -1;      // geöffnete Spur im Detail-Fenster
+const fxShow = [];
 let bounce = null; // Auswahl für das Zusammenfassen (Set von Spur-Indizes)
 const clicks = new Set();
 const tracks = [];
 
 /* ---------- Zeitrechnung ---------- */
 const beatDur   = () => 60 / cfg.bpm;
-const loopBeats = () => cfg.beats * cfg.bars;
-const loopFrames= () => Math.round(loopBeats() * beatDur() * ctx.sampleRate);
-const loopSec   = () => loopFrames() / ctx.sampleRate;
+const barFrames   = () => Math.round(cfg.beats * beatDur() * ctx.sampleRate);
+const barSec      = () => barFrames() / ctx.sampleRate;
+const trackFrames = tr => tr.bars * barFrames();      // jede Spur hat ihre eigene Länge in Takten
+const trackSec    = tr => trackFrames(tr) / ctx.sampleRate;
 function beatTime(k){
   if (k < 0) return origin + k * beatDur();
-  const lb = loopBeats();
-  return origin + Math.floor(k / lb) * loopSec() + (k % lb) * beatDur();
+  return origin + Math.floor(k / cfg.beats) * barSec() + (k % cfg.beats) * beatDur();
 }
 const hasAudio = () => tracks.some(t => t.buffer);
 
@@ -242,15 +288,96 @@ async function setupCapture(){
       new Float32Array(e.inputBuffer.getChannelData(0)));
   }
   capNode.connect(sink);
+  fx.inSum.connect(capNode);
 }
+/* ---------- Effekte ---------- */
+// Echo + Hall als Zumischung zwischen input und output
+function makeSends(input, output){
+  input.connect(output);
+  const delay = ctx.createDelay(2), fb = ctx.createGain(), wet = ctx.createGain();
+  fb.gain.value = 0; wet.gain.value = 0;
+  input.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(output);
+  const conv = ctx.createConvolver(), rwet = ctx.createGain();
+  conv.buffer = fx.ir; rwet.gain.value = 0;
+  conv.connect(rwet); rwet.connect(output);
+  return { input, delay, fb, wet, conv, rwet, convOn: false };
+}
+function buildFx(){
+  const sr = ctx.sampleRate, n = Math.round(sr * 1.8), ir = ctx.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++){
+    const d = ir.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+  }
+  fx = { ir, driveVal: -1 };
+  // Eingang: Pegel → Low-Cut → Verzerrung → Kompressor → Echo/Hall → Aufnahme
+  fx.inGain = ctx.createGain();
+  fx.lowCut = ctx.createBiquadFilter(); fx.lowCut.type = 'highpass'; fx.lowCut.Q.value = 0.7;
+  fx.drive = ctx.createWaveShaper(); fx.drive.oversample = '2x';
+  fx.driveOut = ctx.createGain();
+  fx.comp = ctx.createDynamicsCompressor(); fx.comp.knee.value = 12; fx.comp.attack.value = 0.005; fx.comp.release.value = 0.15;
+  fx.inSum = ctx.createGain();
+  fx.inGain.connect(fx.lowCut); fx.lowCut.connect(fx.drive); fx.drive.connect(fx.driveOut); fx.driveOut.connect(fx.comp);
+  fx.inSend = makeSends(fx.comp, fx.inSum);
+  fx.mon = ctx.createGain(); fx.mon.gain.value = 0;
+  fx.inSum.connect(fx.mon); fx.mon.connect(ctx.destination);
+  // Ausgang: Spuren → Filter → Echo/Hall → Begrenzer → Lautstärke
+  fx.lp = ctx.createBiquadFilter(); fx.lp.type = 'lowpass';  fx.lp.Q.value = 0.9;
+  fx.hp = ctx.createBiquadFilter(); fx.hp.type = 'highpass'; fx.hp.Q.value = 0.9;
+  fx.limiter = ctx.createDynamicsCompressor();
+  fx.limiter.threshold.value = -3; fx.limiter.knee.value = 0; fx.limiter.ratio.value = 20;
+  fx.limiter.attack.value = 0.002; fx.limiter.release.value = 0.1;
+  fx.outVol = ctx.createGain();
+  master.connect(fx.lp); fx.lp.connect(fx.hp);
+  fx.outSend = makeSends(fx.hp, fx.limiter);
+  fx.limiter.connect(fx.outVol); fx.outVol.connect(ctx.destination);
+}
+function driveCurve(k){
+  const n = 1024, c = new Float32Array(n), norm = Math.tanh(k);
+  for (let i = 0; i < n; i++){ const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / norm; }
+  return c;
+}
+function setP(param, v){ param.setTargetAtTime(v, ctx.currentTime, 0.03); }
+function applySends(u, c){
+  const a = c.echo / 100, r = c.verb / 100;
+  const mul = { '4':1, '8':0.5, '8d':0.75, '16':0.25 }[c.div] || 0.5;
+  setP(u.delay.delayTime, Math.min(1.95, beatDur() * mul));   // Echo läuft im Tempo mit
+  setP(u.wet.gain, a * 0.8);
+  setP(u.fb.gain, a > 0 ? 0.25 + 0.45 * a : 0);
+  setP(u.rwet.gain, r * 0.9);
+  if (r > 0 && !u.convOn){ u.input.connect(u.conv); u.convOn = true; }
+  else if (r === 0 && u.convOn){ u.input.disconnect(u.conv); u.convOn = false; }
+}
+function applyFx(){
+  if (!fx) return;
+  const i = cfg.fxIn, o = cfg.fxOut;
+  setP(fx.inGain.gain, i.gain / 100);
+  setP(fx.lowCut.frequency, i.lowcut > 0 ? i.lowcut : 10);
+  if (fx.driveVal !== i.drive){
+    fx.driveVal = i.drive;
+    const k = 1 + i.drive * 0.4;
+    fx.drive.curve = i.drive > 0 ? driveCurve(k) : null;
+    setP(fx.driveOut.gain, i.drive > 0 ? 1 / Math.sqrt(k) : 1);
+  }
+  const a = i.comp / 100;
+  setP(fx.comp.threshold, -45 * a); setP(fx.comp.ratio, 1 + 11 * a);
+  applySends(fx.inSend, i);
+  setP(fx.mon.gain, monitor ? 1 : 0);
+  setP(fx.outVol.gain, o.vol / 100);
+  const f = o.filter / 100;
+  setP(fx.lp.frequency, f < 0 ? 20000 * Math.pow(0.01, -f) : 20000);   // nach links: 20 kHz → 200 Hz
+  setP(fx.hp.frequency, f > 0 ? 20 * Math.pow(200, f) : 10);           // nach rechts: 20 Hz → 4 kHz
+  applySends(fx.outSend, o);
+}
+
 // Synchroner Teil: muss direkt im Tipp-Ereignis laufen
 function createCtx(){
   if (ctx) return;
   const AC = window.AudioContext || window.webkitAudioContext;
   ctx = new AC({ latencyHint:'interactive' });
-  master = ctx.createGain(); master.connect(ctx.destination);
+  master = ctx.createGain();
   clickGain = ctx.createGain(); clickGain.gain.value = 0.6; clickGain.connect(ctx.destination);
   tracks.forEach(tr => { tr.gain = ctx.createGain(); tr.gain.connect(master); applyGain(tr); });
+  buildFx(); applyFx();
   capReady = setupCapture();
 }
 async function ensureCtx(){
@@ -276,7 +403,7 @@ async function openMic(deviceId){
   await ensureCtx();
   if (micNode) micNode.disconnect();
   micNode = ctx.createMediaStreamSource(stream);
-  micNode.connect(capNode);
+  micNode.connect(fx.inGain);
   $('micOn').textContent = 'Aktiv';
   await listDevices();
 }
@@ -334,10 +461,16 @@ function click(t, accent){
   o.start(t); o.stop(t + 0.06);
   clicks.add(o); o.onended = () => clicks.delete(o);
 }
-function playTrack(tr, when, offset){
+const nudgeFrames = tr => Math.round(tr.nudge / 1000 * ctx.sampleRate);
+// pos = Position im Spur-Durchlauf (0 = Anfang). Der Versatz dreht die Aufnahme im Kreis.
+function playTrack(tr, when, pos){
+  const L = trackSec(tr);
+  let off = (pos - tr.nudge / 1000) % L;
+  if (off < 0) off += L;
+  if (off >= L) off = 0;
   const s = ctx.createBufferSource();
-  s.buffer = tr.buffer; s.connect(tr.gain);
-  s.start(when, offset);
+  s.buffer = tr.buffer; s.loop = true; s.connect(tr.gain);
+  s.start(when, off); s.stop(when + (L - pos));
   tr.srcs.add(s); s.onended = () => tr.srcs.delete(s);
 }
 function stopSources(tr){
@@ -349,8 +482,10 @@ function tick(){
   while (beatTime(nextBeat) < horizon){
     const k = nextBeat, t = beatTime(k);
     const b = ((k % cfg.beats) + cfg.beats) % cfg.beats;
-    if (k >= 0 && k % loopBeats() === 0)
-      tracks.forEach(tr => { if (tr.buffer) playTrack(tr, t, 0); });
+    if (k >= 0 && b === 0){
+      const bar = k / cfg.beats;
+      tracks.forEach(tr => { if (tr.buffer && bar % tr.bars === 0) playTrack(tr, t, 0); });
+    }
     if (cfg.metro === 'on' || (cfg.metro === 'count' && k < 0)) click(t, b === 0);
     nextBeat++;
   }
@@ -379,23 +514,31 @@ function stop(){
 async function toggleRec(i){
   if (rec){ const same = rec.i === i; rec = null; if (same) return; }
   try { await ensureMic(); } catch(e){ toast(micError(e)); return; }
-  let startTime;
+  // Aufnahme beginnt am nächsten Taktanfang und dauert so viele Takte, wie die Spur lang ist
+  let startTime, bar0 = 0;
   if (!running){ await start(true); startTime = origin; }
   else {
-    const now = ctx.currentTime + 0.03, L = loopSec();
-    startTime = now <= origin ? origin : origin + Math.ceil((now - origin) / L) * L;
+    const now = ctx.currentTime + 0.03, bs = barSec();
+    if (now > origin) bar0 = Math.ceil((now - origin) / bs);
+    startTime = origin + bar0 * bs;
   }
   const sf = Math.round((startTime + cfg.latency / 1000) * ctx.sampleRate);
-  rec = { i, startTime, sf, ef: sf + loopFrames(), chunks: [] };
+  rec = { i, startTime, bar0, sf, ef: sf + trackFrames(tracks[i]), chunks: [] };
 }
 function finishRec(){
   const r = rec; rec = null;
-  const n = loopFrames(), sr = ctx.sampleRate;
-  const take = assemble(r.chunks, r.sf, n);
-  const fade = Math.min(Math.round(sr * 0.004), n >> 1);
-  for (let j = 0; j < fade; j++){ const g = j / fade; take[j] *= g; take[n - 1 - j] *= g; }
   const tr = tracks[r.i];
-  if (tr.buffer){                       // Overdub: neue Aufnahme dazumischen
+  const n = trackFrames(tr), sr = ctx.sampleRate;
+  const raw = assemble(r.chunks, r.sf, n);
+  const fade = Math.min(Math.round(sr * 0.004), n >> 1);
+  for (let j = 0; j < fade; j++){ const g = j / fade; raw[j] *= g; raw[n - 1 - j] *= g; }
+  // an die richtige Stelle im Spur-Durchlauf drehen (Aufnahme kann mitten im Durchlauf starten)
+  const shift = (r.bar0 % tr.bars) * barFrames();
+  const base = (((shift - nudgeFrames(tr)) % n) + n) % n;   // Versatz der Spur berücksichtigen
+  const take = new Float32Array(n);
+  for (let j = 0; j < n; j++) take[(j + base) % n] = raw[j];
+  tr.undo = { data: (tr.buffer && tr.buffer.length === n) ? new Float32Array(tr.buffer.getChannelData(0)) : null, nudge: tr.nudge };
+  if (tr.buffer && tr.buffer.length === n){   // Overdub: neue Aufnahme dazumischen
     const old = tr.buffer.getChannelData(0);
     for (let j = 0; j < n; j++) take[j] += old[j];
   }
@@ -405,10 +548,32 @@ function finishRec(){
   restartTrack(tr);
   drawWave(tr); updateUI();
 }
+function undoTrack(i){
+  const tr = tracks[i], u = tr.undo;
+  if (!u) return;
+  if (rec && rec.i === i) rec = null;
+  if (u.data && u.data.length !== trackFrames(tr)){
+    toast('Rückgängig geht nicht mehr, weil Tempo oder Länge geändert wurden.'); return;
+  }
+  tr.undo = null; tr.pristine = null; tr.nudge = u.nudge;
+  if (u.data){
+    const buf = ctx.createBuffer(1, u.data.length, ctx.sampleRate);
+    buf.getChannelData(0).set(u.data);
+    tr.buffer = buf;
+  } else tr.buffer = null;
+  restartTrack(tr); drawWave(tr); updateUI();
+}
+function clearTrack(i){
+  const tr = tracks[i];
+  if (rec && rec.i === i) rec = null;
+  if (bounce){ bounce.delete(i); if (bounce.size === 0) bounce = null; }
+  tr.undo = tr.buffer ? { data: new Float32Array(tr.buffer.getChannelData(0)), nudge: tr.nudge } : null;
+  stopSources(tr); tr.buffer = null; tr.pristine = null; tr.nudge = 0; drawWave(tr);
+}
 function restartTrack(tr){
   stopSources(tr);
   if (running && tr.buffer){
-    const now = ctx.currentTime + 0.01, L = loopSec();
+    const now = ctx.currentTime + 0.01, L = trackSec(tr);
     if (now >= origin) playTrack(tr, now, (now - origin) % L);
   }
 }
@@ -418,19 +583,22 @@ function doBounce(){
   const idx = [...bounce].sort((a, b) => a - b);
   bounce = null;
   if (rec && idx.includes(rec.i)) rec = null;
-  const n = loopFrames(), mix = new Float32Array(n);
+  const bars = Math.max(...idx.map(i => tracks[i].bars));   // Ergebnis so lang wie die längste Spur
+  const n = bars * barFrames(), mix = new Float32Array(n);
   idx.forEach(i => {
-    const tr = tracks[i], d = tr.buffer.getChannelData(0);
-    for (let j = 0; j < n; j++) mix[j] += d[j] * tr.vol;   // eingestellte Lautstärke wird eingerechnet
+    const tr = tracks[i], d = tr.buffer.getChannelData(0), m = d.length;
+    const st = ((-nudgeFrames(tr) % m) + m) % m;               // Versatz wird eingerechnet
+    for (let j = 0; j < n; j++) mix[j] += d[(j + st) % m] * tr.vol;   // Lautstärke ebenfalls
   });
   const buf = ctx.createBuffer(1, n, ctx.sampleRate);
   buf.getChannelData(0).set(mix);
   idx.forEach((i, k) => {
     const tr = tracks[i];
-    tr.buffer = k === 0 ? buf : null; tr.pristine = null;
-    if (k === 0){ tr.vol = 1; tr.slider.value = 1; tr.muted = false; applyGain(tr); }
+    tr.buffer = k === 0 ? buf : null; tr.pristine = null; tr.undo = null; tr.nudge = 0;
+    if (k === 0){ tr.bars = bars; tr.vol = 1; tr.slider.value = 1; tr.muted = false; applyGain(tr); }
     restartTrack(tr); drawWave(tr);
   });
+  saveCfg();
   toast('Zusammengefasst auf Spur ' + (idx[0] + 1) + '. Frei geworden: ' + idx.slice(1).map(i => i + 1).join(', '));
 }
 
@@ -459,11 +627,13 @@ function finishCal(){
 /* ---------- Export ---------- */
 function exportWav(){
   if (!hasAudio()){ toast('Noch keine Spur aufgenommen.'); return; }
-  const n = loopFrames(), sr = ctx.sampleRate, mix = new Float32Array(n);
-  tracks.forEach(tr => {
-    if (!tr.buffer || tr.muted) return;
-    const d = tr.buffer.getChannelData(0);
-    for (let i = 0; i < n; i++) mix[i] += d[i] * tr.vol;
+  const act = tracks.filter(tr => tr.buffer && !tr.muted);
+  if (!act.length){ toast('Alle belegten Spuren sind stummgeschaltet.'); return; }
+  const n = Math.max(...act.map(tr => tr.bars)) * barFrames(), sr = ctx.sampleRate, mix = new Float32Array(n);
+  act.forEach(tr => {
+    const d = tr.buffer.getChannelData(0), m = d.length;
+    const st = ((-nudgeFrames(tr) % m) + m) % m;
+    for (let i = 0; i < n; i++) mix[i] += d[(i + st) % m] * tr.vol;
   });
   let peak = 0;
   for (let i = 0; i < n; i++){ const a = Math.abs(mix[i]); if (a > peak) peak = a; }
@@ -516,12 +686,12 @@ function buildDots(){
   for (let i = 0; i < cfg.beats; i++) el.appendChild(document.createElement('i'));
 }
 function updateUI(){
-  $('bpm').value = cfg.bpm; $('beats').value = cfg.beats; $('bars').value = cfg.bars;
+  $('bpm').value = cfg.bpm; $('beats').value = cfg.beats;
   $('countIn').value = cfg.countIn; $('metro').value = cfg.metro;
   $('lat').value = cfg.latency; $('latTxt').textContent = cfg.latency;
-  const sec = (cfg.beats * cfg.bars * 60 / cfg.bpm).toFixed(2).replace('.', ',');
-  $('loopInfo').textContent = 'Loop-Länge: ' + sec + ' s' +
-    (hasAudio() ? ' · Bei belegten Spuren: Tempo ändert auch die Tonhöhe, längere Loops wiederholen die Aufnahme, kürzere schneiden hinten ab.' : '');
+  const sec = (cfg.beats * 60 / cfg.bpm).toFixed(2).replace('.', ',');
+  $('loopInfo').textContent = 'Ein Takt dauert ' + sec + ' s · Länge je Spur unten einstellbar' +
+    (hasAudio() ? ' · Bei belegten Spuren: Tempo ändert auch die Tonhöhe; eine Spur verlängern wiederholt die Aufnahme, verkürzen schneidet hinten ab.' : '');
   $('play').textContent = running ? '■' : '▶';
   $('play').classList.toggle('on', running);
   document.body.classList.toggle('running', running);
@@ -534,43 +704,96 @@ function updateUI(){
   }
   tracks.forEach((tr, i) => {
     tr.el.classList.toggle('sel', !!bounce && bounce.has(i));
+    tr.sel.value = tr.bars;
     tr.el.querySelector('.mute').classList.toggle('on', tr.muted);
-    tr.el.querySelector('.clear').disabled = !tr.buffer;
+    tr.label.textContent = (i + 1) + (tr.nudge ? ' · ' + (tr.nudge > 0 ? '+' : '') + tr.nudge + ' ms' : '');
   });
+  updateSheet();
   if (!running){ $('beatNum').firstChild.nodeValue = '–'; $('barTxt').textContent = ''; }
 }
+/* ---------- Spur-Fenster (Versatz, Rückgängig, Leeren) ---------- */
+function updateSheet(){
+  if (sheetI < 0) return;
+  const tr = tracks[sheetI];
+  $('shTitle').textContent = 'Spur ' + (sheetI + 1);
+  $('shNudge').value = tr.nudge;
+  $('shNudgeTxt').textContent = (tr.nudge > 0 ? '+' : '') + tr.nudge + ' ms' +
+    (tr.nudge < 0 ? ' (früher)' : tr.nudge > 0 ? ' (später)' : '');
+  $('shUndo').disabled = !tr.undo;
+  $('shClear').disabled = !tr.buffer;
+}
+function setNudge(v){
+  if (sheetI < 0) return;
+  const tr = tracks[sheetI];
+  tr.nudge = Math.max(-200, Math.min(200, Math.round(v)));
+  if (ctx) restartTrack(tr);
+  updateUI();
+}
+const FX_UI = {
+  fxIn:  [['gain','Eingangspegel',0,400,'%'], ['lowcut','Low-Cut (Rumpeln entfernen)',0,400,'Hz'], ['comp','Kompressor',0,100,'%'],
+          ['drive','Verzerrung',0,100,'%'], ['echo','Echo',0,100,'%'], ['verb','Hall',0,100,'%']],
+  fxOut: [['vol','Gesamtlautstärke',0,150,'%'], ['filter','Filter (links dumpf, rechts dünn)',-100,100,''],
+          ['echo','Echo',0,100,'%'], ['verb','Hall',0,100,'%']]
+};
+function buildFxUI(key){
+  const box = $(key);
+  FX_UI[key].forEach(([k, name, min, max, unit]) => {
+    const w = document.createElement('div'); w.className = 'fxr';
+    w.innerHTML = '<label>' + name + ': <span></span></label><input type="range" min="' + min + '" max="' + max +
+                  '" step="' + (max > 150 ? 5 : 1) + '">';
+    const inp = w.querySelector('input'), sp = w.querySelector('span');
+    const show = () => {
+      const v = cfg[key][k]; inp.value = v;
+      sp.textContent = (v === 0 && k !== 'gain' && k !== 'vol') ? 'aus' : v + (unit ? ' ' + unit : '');
+    };
+    inp.oninput = () => { cfg[key][k] = Number(inp.value); show(); applyFx(); saveCfg(); };
+    fxShow.push(show); show(); box.appendChild(w);
+  });
+  const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px';
+  row.innerHTML = '<div><label>Echo-Abstand</label><select><option value="4">1/4</option><option value="8">1/8</option>' +
+    '<option value="8d">punktierte 1/8</option><option value="16">1/16</option></select></div>' +
+    '<button style="align-self:flex-end">Zurücksetzen</button>';
+  const sel = row.querySelector('select'); sel.value = cfg[key].div;
+  sel.onchange = () => { cfg[key].div = sel.value; applyFx(); saveCfg(); };
+  row.querySelector('button').onclick = () => {
+    cfg[key] = Object.assign({}, FX_DEF[key]); sel.value = cfg[key].div;
+    fxShow.forEach(f => f()); applyFx(); saveCfg();
+  };
+  box.appendChild(row);
+}
+
 // Tempo/Zählung ändern, auch mit belegten Spuren:
 // 'stretch' = Aufnahmen schneller/langsamer abspielen (Tonhöhe ändert sich mit),
 // 'tile'    = Aufnahmen wiederholen bzw. hinten abschneiden.
-function changeTiming(apply, mode){
+function changeTiming(apply, mode, single){
   const wasRunning = running;
-  if (running) stop();
-  const oldN = (ctx && hasAudio()) ? loopFrames() : 0;
+  if (!single && running) stop();
   apply();
-  if (oldN){
-    const n = loopFrames(), sr = ctx.sampleRate;
-    tracks.forEach(tr => {
-      if (!tr.buffer) return;
-      let src = tr.buffer.getChannelData(0);
-      if (mode === 'stretch'){
-        if (tr.pristine) src = tr.pristine; else tr.pristine = new Float32Array(src);
-      } else tr.pristine = null;
-      const m = src.length, out = new Float32Array(n);
-      if (mode === 'stretch'){
-        for (let j = 0; j < n; j++){
-          const x = j * m / n, i0 = Math.floor(x), i1 = (i0 + 1) % m;
-          out[j] = src[i0] + (src[i1] - src[i0]) * (x - i0);
-        }
-      } else {
-        for (let j = 0; j < n; j++) out[j] = src[j % m];
+  if (ctx) tracks.forEach(tr => {
+    if (!tr.buffer) return;
+    const n = trackFrames(tr);
+    if (tr.buffer.length === n) return;
+    let src = tr.buffer.getChannelData(0);
+    if (mode === 'stretch'){
+      if (tr.pristine) src = tr.pristine; else tr.pristine = new Float32Array(src);
+    } else tr.pristine = null;
+    const m = src.length, out = new Float32Array(n);
+    if (mode === 'stretch'){
+      for (let j = 0; j < n; j++){
+        const x = j * m / n, i0 = Math.floor(x), i1 = (i0 + 1) % m;
+        out[j] = src[i0] + (src[i1] - src[i0]) * (x - i0);
       }
-      const buf = ctx.createBuffer(1, n, sr);
-      buf.getChannelData(0).set(out);
-      tr.buffer = buf; drawWave(tr);
-    });
-  }
+    } else {
+      for (let j = 0; j < n; j++) out[j] = src[j % m];
+    }
+    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+    buf.getChannelData(0).set(out);
+    tr.buffer = buf; tr.undo = null; drawWave(tr);
+    if (single) restartTrack(tr);
+  });
+  applyFx();
   saveCfg(); buildDots(); updateUI();
-  if (wasRunning) start(false).catch(e => toast(e.message));
+  if (!single && wasRunning) start(false).catch(e => toast(e.message));
 }
 function setBpm(v){
   v = Math.round(Number(v)); if (!isFinite(v)) v = cfg.bpm;
@@ -584,7 +807,7 @@ function frame(){
   $('meter').firstElementChild.style.width = Math.min(100, level * 140) + '%';
   level *= 0.92;
   const dots = $('dots').children;
-  let cur = -1, cin = false, posPct = 0;
+  let cur = -1, cin = false, elapsed = -1;
   if (running && ctx){
     const t = ctx.currentTime - (ctx.outputLatency || 0), bd = beatDur();
     if (t < origin){
@@ -595,11 +818,12 @@ function frame(){
         $('barTxt').textContent = 'Einzählen';
       }
     } else {
-      const L = loopSec(), pos = (t - origin) % L;
-      const b = Math.min(loopBeats() - 1, Math.floor(pos / bd));
-      cur = b % cfg.beats; posPct = pos / L * 100;
+      const bs = barSec(), bar = Math.floor((t - origin) / bs);
+      elapsed = t - origin;
+      cur = Math.min(cfg.beats - 1, Math.floor((elapsed - bar * bs) / bd));
+      const mb = Math.max(1, ...tracks.filter((x, j) => x.buffer || (rec && rec.i === j)).map(x => x.bars));
       $('beatNum').firstChild.nodeValue = String(cur + 1);
-      $('barTxt').textContent = 'Takt ' + (Math.floor(b / cfg.beats) + 1) + ' / ' + cfg.bars;
+      $('barTxt').textContent = 'Takt ' + (bar % mb + 1) + ' / ' + mb;
     }
   }
   $('dots').classList.toggle('cin', cin);
@@ -609,14 +833,13 @@ function frame(){
     const mine = rec && rec.i === i;
     tr.el.classList.toggle('armed', !!mine && now < rec.startTime);
     tr.el.classList.toggle('recording', !!mine && now >= rec.startTime);
-    tr.head.style.left = posPct + '%';
+    tr.head.style.left = (elapsed >= 0 ? (elapsed % trackSec(tr)) / trackSec(tr) * 100 : 0) + '%';
   });
 }
 
 /* ---------- Aufbau ---------- */
 (function init(){
   for (let b = 2; b <= 12; b++) $('beats').add(new Option(b, b));
-  [1, 2, 4, 8, 16].forEach(b => $('bars').add(new Option(b, b)));
 
   for (let i = 0; i < N; i++){
     const el = document.createElement('div');
@@ -624,20 +847,22 @@ function frame(){
     el.innerHTML =
       '<button class="rec" aria-label="Aufnahme Spur ' + (i + 1) + '"></button>' +
       '<div><div class="wave"><canvas></canvas><b>' + (i + 1) + '</b><u></u></div>' +
-      '<input type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke"></div>' +
+      '<div class="tl"><select aria-label="Länge der Spur in Takten"></select>' +
+      '<input type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke"></div></div>' +
       '<button class="sq mute" aria-label="Stumm">M</button>' +
-      '<button class="sq clear" aria-label="Spur leeren">✕</button>';
+      '<button class="sq more" aria-label="Spur-Optionen">⋯</button>';
     $('tracks').appendChild(el);
-    const tr = { el, color: COLORS[i], buffer: null, gain: null, vol: 1, muted: false, srcs: new Set(),
+    const tr = { el, color: COLORS[i], bars: Number((cfg.tb && cfg.tb[i]) || cfg.bars) || 2, sel: el.querySelector('select'), buffer: null, gain: null, vol: 1, muted: false, nudge: 0, undo: null, label: el.querySelector('.wave b'), srcs: new Set(),
                  canvas: el.querySelector('canvas'), head: el.querySelector('u'), slider: el.querySelector('input') };
     tr.head.style.background = tr.color;
+    [1, 2, 4, 8, 16].forEach(b => tr.sel.add(new Option(b + (b === 1 ? ' Takt' : ' Takte'), b)));
+    tr.sel.onchange = e => {
+      if (rec && rec.i === i) rec = null;
+      changeTiming(() => { tr.bars = Number(e.target.value); }, 'tile', true);
+    };
     el.querySelector('.rec').onclick = () => toggleRec(i);
     el.querySelector('.mute').onclick = () => { tr.muted = !tr.muted; applyGain(tr); updateUI(); };
-    el.querySelector('.clear').onclick = () => {
-      if (rec && rec.i === i) rec = null;
-      if (bounce){ bounce.delete(i); if (bounce.size === 0) bounce = null; }
-      stopSources(tr); tr.buffer = null; tr.pristine = null; drawWave(tr); updateUI();
-    };
+    el.querySelector('.more').onclick = () => { sheetI = i; updateSheet(); $('sheet').classList.add('on'); };
     const wave = el.querySelector('.wave');
     let lp = 0, lpFired = false, sx = 0, sy = 0;
     const cancelLp = () => clearTimeout(lp);
@@ -673,7 +898,6 @@ function frame(){
   $('bpmDn').onclick = () => setBpm(cfg.bpm - 1);
   $('bpmUp').onclick = () => setBpm(cfg.bpm + 1);
   $('beats').onchange = e => changeTiming(() => { cfg.beats = Number(e.target.value); }, 'tile');
-  $('bars').onchange = e => changeTiming(() => { cfg.bars = Number(e.target.value); }, 'tile');
   $('countIn').onchange = e => { cfg.countIn = Number(e.target.value); saveCfg(); };
   $('metro').onchange = e => { cfg.metro = e.target.value; saveCfg(); };
   $('lat').oninput = e => { cfg.latency = Number(e.target.value); $('latTxt').textContent = cfg.latency; saveCfg(); };
@@ -689,12 +913,28 @@ function frame(){
   };
   $('clearAll').onclick = () => {
     rec = null; bounce = null;
-    tracks.forEach(tr => { stopSources(tr); tr.buffer = null; tr.pristine = null; drawWave(tr); });
+    tracks.forEach((tr, i) => clearTrack(i));
     updateUI();
   };
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
     navigator.mediaDevices.addEventListener('devicechange', () => listDevices().catch(() => {}));
   window.addEventListener('resize', () => tracks.forEach(drawWave));
+
+  const closeSheet = () => { $('sheet').classList.remove('on'); sheetI = -1; };
+  $('shClose').onclick = closeSheet;
+  $('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
+  $('shNudge').oninput = e => setNudge(Number(e.target.value));
+  document.querySelectorAll('#sheet [data-n]').forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.n);
+    setNudge(d === 0 ? 0 : tracks[sheetI].nudge + d);
+  });
+  $('shUndo').onclick = () => { if (sheetI >= 0) undoTrack(sheetI); };
+  $('shClear').onclick = () => { if (sheetI >= 0){ clearTrack(sheetI); updateUI(); } };
+  $('mon').onchange = e => {
+    monitor = e.target.checked;
+    if (monitor) ensureMic().then(applyFx).catch(err => toast(micError(err))); else applyFx();
+  };
+  buildFxUI('fxIn'); buildFxUI('fxOut');
 
   buildDots(); updateUI(); frame();
 })();
