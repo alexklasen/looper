@@ -91,7 +91,14 @@
   .btns button{flex:1; height:46px; padding:0 4px}
   #sheet{position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; z-index:20; align-items:flex-end}
   #sheet.on{display:flex}
-  #sheet .box{background:var(--panel); width:100%; max-width:640px; margin:0 auto; border-radius:18px 18px 0 0; padding:16px 14px 26px}
+  #sheet .box{background:var(--panel); width:100%; max-width:640px; margin:0 auto; border-radius:18px 18px 0 0; padding:16px 14px 26px;
+    max-height:88vh; overflow-y:auto; overscroll-behavior:contain}
+  #sheet h4{margin:18px 0 0; font-size:14px; color:var(--accent)}
+  #shBake{background:var(--accent); color:#000; font-weight:700}
+  /* Regler reagieren nur auf seitliches Ziehen, nicht auf Antippen oder Scrollen */
+  .rg{touch-action:pan-y; flex:1; min-width:0; padding:5px 0; cursor:ew-resize}
+  .rg input{pointer-events:none; display:block; width:100%}
+  .rg.act input{filter:brightness(1.4)}
   #sheet h3{margin:0; font-size:17px; flex:1}
   #toast{position:fixed; left:10px; right:10px; bottom:84px; background:#fff; color:#000; padding:12px 14px;
     border-radius:12px; font-size:14px; display:none; z-index:30; max-width:620px; margin:0 auto}
@@ -151,6 +158,9 @@
     <button id="micOn" style="align-self:flex-end">Aktivieren</button>
   </div>
   <div id="meter"><i></i></div>
+  <div class="fxr"><label>Eingangspegel: <span id="inGainTxt"></span> %</label>
+    <input id="inGain" type="range" min="0" max="400" step="5"></div>
+  <label class="chk"><input id="mon" type="checkbox"> Mithören (nur mit Kopfhörer, kommt leicht verzögert)</label>
   <label class="chk"><input id="aec" type="checkbox"> Lautsprecher-Echo filtern (ohne Kopfhörer)</label>
   <div class="hint">Lässt den Browser das herausrechnen, was gerade aus dem Lautsprecher kommt. Der Filter ist für
     Sprache gebaut und kann Instrumente dünner oder abgehackt klingen lassen. Danach Latenz neu messen.</div>
@@ -166,18 +176,10 @@
 </details>
 
 <details class="panel">
-  <summary>Eingangseffekte (werden mit aufgenommen)</summary>
-  <div id="fxIn"></div>
-  <label class="chk"><input id="mon" type="checkbox"> Mithören (nur mit Kopfhörer!)</label>
-  <div class="hint">Die Effekte liegen zwischen Mikrofon und Aufnahme und lassen sich danach nicht mehr entfernen.
-    Echo und Hall werden am Spur-Ende abgeschnitten. Mithören kommt über den Browser leicht verzögert an.</div>
-</details>
-
-<details class="panel">
   <summary>Globale Effekte (alle Spuren)</summary>
   <div id="fxOut"></div>
   <div class="hint">Wirken live auf die Summe aller Spuren, nicht auf das Metronom. Ein Begrenzer am Ausgang verhindert
-    Übersteuern. Im WAV-Export sind sie nicht enthalten.</div>
+    Übersteuern. Im WAV-Export sind sie nicht enthalten. Die Effekte einzelner Spuren findest du über ⋯ an der Spur.</div>
 </details>
 
 <div id="tracks"></div>
@@ -187,11 +189,12 @@
   <button id="clearAll">Alle Spuren leeren</button>
 </footer>
 
-<div class="hint" style="margin-top:10px">Wellenform seitlich ziehen verschiebt die Spur. ⋯ öffnet Feinverschiebung, Rückgängig und Leeren. Spuren zusammenfassen: eine belegte Spur gedrückt halten, weitere antippen, dann ✓.</div>
+<div class="hint" style="margin-top:10px">Wellenform seitlich ziehen verschiebt die Spur. ⋯ öffnet Effekte, Feinverschiebung, Rückgängig und Leeren der Spur. Alle Regler bewegen sich nur beim seitlichen Ziehen. Spuren zusammenfassen: eine belegte Spur gedrückt halten, weitere antippen, dann ✓.</div>
 
 <div id="sheet"><div class="box">
   <div class="row"><h3 id="shTitle"></h3><button id="shClose">Schließen</button></div>
-  <div class="fxr"><label>Verschiebung: <span id="shNudgeTxt"></span></label></div>
+  <h4>Verschieben</h4>
+  <div class="fxr" style="margin-top:4px"><label>Verschiebung: <span id="shNudgeTxt"></span></label></div>
   <div class="btns">
     <button data-b="-1">− 1 Zählzeit</button><button data-n="0">Zurück auf 0</button><button data-b="1">+ 1 Zählzeit</button>
   </div>
@@ -200,6 +203,11 @@
   </div>
   <div class="hint">Grob verschieben: Wellenform der Spur mit dem Finger nach links oder rechts ziehen. Hier geht es
     schrittweise. Was hinten hinausgeschoben wird, kommt vorne wieder herein.</div>
+  <h4>Effekte dieser Spur</h4>
+  <div id="fxTr"></div>
+  <div class="btns"><button id="shBake">Übernehmen</button></div>
+  <div class="hint">Die Aufnahme bleibt trocken, die Effekte sind eine Vorschau und jederzeit änderbar. Erst „Übernehmen"
+    rechnet sie fest in die Spur ein und stellt die Regler zurück. „Rückgängig" holt den Zustand davor wieder.</div>
   <div class="btns" style="margin-top:14px">
     <button id="shUndo">Rückgängig</button>
     <button id="shClear">Spur leeren</button>
@@ -217,12 +225,13 @@ const $ = id => document.getElementById(id);
 
 const cfg = { bpm:100, beats:4, bars:2, countIn:1, metro:'on', latency:120, aec:false };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('looperCfg') || '{}')); } catch(e){}
-const FX_DEF = {
-  fxIn:  { gain:100, lowcut:0, eqLo:0, eqMid:0, eqHi:0, comp:0, drive:0, echo:0, verb:0, div:'8' },
-  fxOut: { vol:100, filter:0, echo:0, verb:0, div:'8' }
-};
-cfg.fxIn  = Object.assign({}, FX_DEF.fxIn,  cfg.fxIn  || {});
+const FX_DEF = { fxOut: { vol:100, filter:0, echo:0, verb:0, div:'8' } };
+const TFX_DEF = { lowcut:0, eqLo:0, eqMid:0, eqHi:0, comp:0, drive:0, echo:0, verb:0, div:'8' };   // Effekte je Spur
+const TFX_KEYS = ['lowcut', 'eqLo', 'eqMid', 'eqHi', 'drive', 'comp', 'echo', 'verb'];
+const DIV = { '4':1, '8':0.5, '8d':0.75, '16':0.25 };
 cfg.fxOut = Object.assign({}, FX_DEF.fxOut, cfg.fxOut || {});
+cfg.inGain = Number(cfg.inGain || (cfg.fxIn && cfg.fxIn.gain)) || 100;
+delete cfg.fxIn;
 function saveCfg(){ if (tracks.length) cfg.tb = tracks.map(t => t.bars); try { localStorage.setItem('looperCfg', JSON.stringify(cfg)); } catch(e){} }
 
 let ctx = null, stream = null, micNode = null, capNode = null, master = null, clickGain = null;
@@ -256,7 +265,7 @@ function normNudge(tr, v){
   return Math.round((((v + L / 2) % L) + L) % L - L / 2);
 }
 function setLabel(tr, i){
-  tr.label.textContent = (i + 1) + (tr.nudge ? ' · ' + (tr.nudge > 0 ? '+' : '') + tr.nudge + ' ms' : '');
+  tr.label.textContent = (i + 1) + (fxSig(tr.fx) ? ' · FX' : '') + (tr.nudge ? ' · ' + (tr.nudge > 0 ? '+' : '') + tr.nudge + ' ms' : '');
 }
 
 /* ---------- Audio-Setup ---------- */
@@ -318,21 +327,10 @@ function buildFx(){
     const d = ir.getChannelData(c);
     for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
   }
-  fx = { ir, driveVal: -1 };
-  // Eingang: Pegel → Low-Cut → EQ → Verzerrung → Kompressor → Echo/Hall → Aufnahme
-  fx.inGain = ctx.createGain();
-  fx.lowCut = ctx.createBiquadFilter(); fx.lowCut.type = 'highpass'; fx.lowCut.Q.value = 0.7;
-  fx.drive = ctx.createWaveShaper(); fx.drive.oversample = '2x';
-  fx.driveOut = ctx.createGain();
-  fx.comp = ctx.createDynamicsCompressor(); fx.comp.knee.value = 12; fx.comp.attack.value = 0.005; fx.comp.release.value = 0.15;
-  fx.inSum = ctx.createGain();
-  // 3-Band-EQ: Bässe (Kuhschwanz 200 Hz), Mitten (Glocke 1 kHz), Höhen (Kuhschwanz 4 kHz)
-  fx.eqLo  = ctx.createBiquadFilter(); fx.eqLo.type  = 'lowshelf';  fx.eqLo.frequency.value  = 200;
-  fx.eqMid = ctx.createBiquadFilter(); fx.eqMid.type = 'peaking';   fx.eqMid.frequency.value = 1000; fx.eqMid.Q.value = 0.8;
-  fx.eqHi  = ctx.createBiquadFilter(); fx.eqHi.type  = 'highshelf'; fx.eqHi.frequency.value  = 4000;
-  fx.inGain.connect(fx.lowCut); fx.lowCut.connect(fx.eqLo); fx.eqLo.connect(fx.eqMid); fx.eqMid.connect(fx.eqHi);
-  fx.eqHi.connect(fx.drive); fx.drive.connect(fx.driveOut); fx.driveOut.connect(fx.comp);
-  fx.inSend = makeSends(fx.comp, fx.inSum);
+  fx = { ir };
+  // Eingang: Pegel → Aufnahme. Aufgenommen wird trocken, die Effekte liegen auf den Spuren.
+  fx.inGain = ctx.createGain(); fx.inSum = ctx.createGain();
+  fx.inGain.connect(fx.inSum);
   fx.mon = ctx.createGain(); fx.mon.gain.value = 0;
   fx.inSum.connect(fx.mon); fx.mon.connect(ctx.destination);
   // Ausgang: Spuren → Filter → Echo/Hall → Begrenzer → Lautstärke
@@ -364,25 +362,123 @@ function applySends(u, c){
 }
 function applyFx(){
   if (!fx) return;
-  const i = cfg.fxIn, o = cfg.fxOut;
-  setP(fx.inGain.gain, i.gain / 100);
-  setP(fx.lowCut.frequency, i.lowcut > 0 ? i.lowcut : 10);
-  setP(fx.eqLo.gain, i.eqLo); setP(fx.eqMid.gain, i.eqMid); setP(fx.eqHi.gain, i.eqHi);
-  if (fx.driveVal !== i.drive){
-    fx.driveVal = i.drive;
-    const k = 1 + i.drive * 0.4;
-    fx.drive.curve = i.drive > 0 ? driveCurve(k) : null;
-    setP(fx.driveOut.gain, i.drive > 0 ? 1 / Math.sqrt(k) : 1);
-  }
-  const a = i.comp / 100;
-  setP(fx.comp.threshold, -45 * a); setP(fx.comp.ratio, 1 + 11 * a);
-  applySends(fx.inSend, i);
+  const o = cfg.fxOut;
+  setP(fx.inGain.gain, cfg.inGain / 100);
   setP(fx.mon.gain, monitor ? 1 : 0);
   setP(fx.outVol.gain, o.vol / 100);
   const f = o.filter / 100;
   setP(fx.lp.frequency, f < 0 ? 20000 * Math.pow(0.01, -f) : 20000);   // nach links: 20 kHz → 200 Hz
   setP(fx.hp.frequency, f > 0 ? 20 * Math.pow(200, f) : 10);           // nach rechts: 20 Hz → 4 kHz
   applySends(fx.outSend, o);
+}
+
+/* ---------- Effekte je Spur ---------- */
+const fxSig = f => TFX_KEYS.filter(k => f[k] !== 0).join(',');   // welche Effekte sind aktiv?
+const fxLat = f => f.comp ? 0.006 : 0;                            // Vorlaufzeit des Kompressors ausgleichen
+// Baut die Kette nur aus den aktiven Effekten. Läuft im Live-Kontext und beim Einrechnen (offline).
+function buildChain(ac, f, input, output, ir){
+  const ch = { all: [] };
+  let node = input;
+  const add = (name, n) => { node.connect(n); node = n; ch[name] = n; ch.all.push(n); };
+  const bq = (type, freq, q) => {
+    const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = freq; if (q) b.Q.value = q; return b;
+  };
+  if (f.lowcut) add('lowCut', bq('highpass', f.lowcut, 0.7));
+  if (f.eqLo)   add('eqLo',  bq('lowshelf', 200));
+  if (f.eqMid)  add('eqMid', bq('peaking', 1000, 0.8));
+  if (f.eqHi)   add('eqHi',  bq('highshelf', 4000));
+  if (f.drive){
+    const w = ac.createWaveShaper(); w.oversample = '2x';
+    add('drive', w); add('driveOut', ac.createGain());
+  }
+  if (f.comp){
+    const c = ac.createDynamicsCompressor(); c.knee.value = 12; c.attack.value = 0.005; c.release.value = 0.15;
+    add('comp', c);
+  }
+  node.connect(output);
+  if (f.echo){
+    const delay = ac.createDelay(2), fb = ac.createGain(), wet = ac.createGain();
+    node.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(output);
+    ch.delay = delay; ch.fb = fb; ch.wet = wet; ch.all.push(delay, fb, wet);
+  }
+  if (f.verb){
+    const conv = ac.createConvolver(), rwet = ac.createGain();
+    conv.buffer = ir;
+    node.connect(conv); conv.connect(rwet); rwet.connect(output);
+    ch.rwet = rwet; ch.all.push(conv, rwet);
+  }
+  return ch;
+}
+function setChain(ac, ch, f, smooth){
+  const set = (p, v) => { if (smooth) p.setTargetAtTime(v, ac.currentTime, 0.03); else p.value = v; };
+  if (ch.lowCut) set(ch.lowCut.frequency, f.lowcut);
+  if (ch.eqLo)  set(ch.eqLo.gain, f.eqLo);
+  if (ch.eqMid) set(ch.eqMid.gain, f.eqMid);
+  if (ch.eqHi)  set(ch.eqHi.gain, f.eqHi);
+  if (ch.drive){
+    const k = 1 + f.drive * 0.4;
+    if (ch.driveVal !== f.drive){ ch.driveVal = f.drive; ch.drive.curve = driveCurve(k); }
+    set(ch.driveOut.gain, 1 / Math.sqrt(k));
+  }
+  if (ch.comp){ const a = f.comp / 100; set(ch.comp.threshold, -45 * a); set(ch.comp.ratio, 1 + 11 * a); }
+  if (ch.delay){
+    const a = f.echo / 100;
+    set(ch.delay.delayTime, Math.min(1.95, beatDur() * (DIV[f.div] || 0.5)));
+    set(ch.wet.gain, a * 0.8); set(ch.fb.gain, 0.25 + 0.45 * a);
+  }
+  if (ch.rwet) set(ch.rwet.gain, f.verb / 100 * 0.9);
+}
+// Live-Vorschau: Kette neu stecken, wenn ein Effekt dazukommt oder wegfällt, sonst nur Werte nachführen
+function updateTrackFx(tr){
+  if (!ctx || !tr.input) return;
+  const sig = fxSig(tr.fx);
+  if (sig !== tr.sig){
+    tr.input.disconnect();
+    if (tr.chain) tr.chain.all.forEach(n => n.disconnect());
+    tr.chain = sig ? buildChain(ctx, tr.fx, tr.input, tr.gain, fx.ir) : null;
+    if (!sig) tr.input.connect(tr.gain);
+    tr.sig = sig;
+    if (tr.chain) setChain(ctx, tr.chain, tr.fx, false);
+    restartTrack(tr);
+  } else if (tr.chain) setChain(ctx, tr.chain, tr.fx, true);
+}
+// Liefert die Spur mit eingerechneten Effekten (ohne Effekte: eine Kopie der Aufnahme)
+async function renderTrack(tr){
+  const d = tr.buffer.getChannelData(0), n = d.length, sr = ctx.sampleRate, f = tr.fx;
+  if (!fxSig(f)) return new Float32Array(d);
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OAC) throw new Error('Dieser Browser kann Effekte nicht einrechnen.');
+  // Die Spur läuft mehrmals durch; verwendet wird der letzte Durchlauf. So klingen Echo und Hall
+  // über das Spur-Ende hinweg in den Anfang hinein und der Loop bleibt nahtlos.
+  const pre = (f.echo || f.verb) ? Math.max(1, Math.ceil(4 * sr / n)) : 1;
+  const latF = Math.round(fxLat(f) * sr);
+  const oc = new OAC(1, (pre + 1) * n + latF, sr);
+  const src = oc.createBufferSource();
+  src.buffer = tr.buffer; src.loop = true;
+  setChain(oc, buildChain(oc, f, src, oc.destination, fx.ir), f, false);
+  src.start(0);
+  const out = await oc.startRendering();
+  return out.getChannelData(0).slice(pre * n + latF, (pre + 1) * n + latF);
+}
+async function bakeTrack(i){
+  const tr = tracks[i], buf = tr.buffer;
+  if (!buf || !fxSig(tr.fx) || tr.busy) return;
+  if (rec && rec.i === i) rec = null;
+  tr.busy = true;
+  try {
+    const data = await renderTrack(tr);
+    if (tr.buffer !== buf) return;     // Spur wurde inzwischen geändert
+    tr.undo = { data: new Float32Array(buf.getChannelData(0)), nudge: tr.nudge, fx: Object.assign({}, tr.fx) };
+    const nb = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    nb.getChannelData(0).set(data);
+    tr.buffer = nb; tr.pristine = null;
+    Object.assign(tr.fx, TFX_DEF);
+    updateTrackFx(tr);
+    drawWave(tr); updateUI();
+    toast('Effekte fest in Spur ' + (i + 1) + ' eingerechnet.');
+  } catch(e){
+    toast('Einrechnen fehlgeschlagen: ' + (e && e.message || e));
+  } finally { tr.busy = false; }
 }
 
 // Synchroner Teil: muss direkt im Tipp-Ereignis laufen
@@ -392,8 +488,12 @@ function createCtx(){
   ctx = new AC({ latencyHint:'interactive' });
   master = ctx.createGain();
   clickGain = ctx.createGain(); clickGain.gain.value = 0.6; clickGain.connect(ctx.destination);
-  tracks.forEach(tr => { tr.gain = ctx.createGain(); tr.gain.connect(master); applyGain(tr); });
+  tracks.forEach(tr => {
+    tr.gain = ctx.createGain(); tr.gain.connect(master); applyGain(tr);
+    tr.input = ctx.createGain(); tr.input.connect(tr.gain); tr.sig = ''; tr.chain = null;
+  });
   buildFx(); applyFx();
+  tracks.forEach(updateTrackFx);
   capReady = setupCapture();
 }
 async function ensureCtx(){
@@ -481,11 +581,11 @@ const nudgeFrames = tr => Math.round(tr.nudge / 1000 * ctx.sampleRate);
 // pos = Position im Spur-Durchlauf (0 = Anfang). Der Versatz dreht die Aufnahme im Kreis.
 function playTrack(tr, when, pos){
   const L = trackSec(tr);
-  let off = (pos - tr.nudge / 1000) % L;
+  let off = (pos - tr.nudge / 1000 + fxLat(tr.fx)) % L;
   if (off < 0) off += L;
   if (off >= L) off = 0;
   const s = ctx.createBufferSource();
-  s.buffer = tr.buffer; s.loop = true; s.connect(tr.gain);
+  s.buffer = tr.buffer; s.loop = true; s.connect(tr.input);
   s.start(when, off); s.stop(when + (L - pos));
   tr.srcs.add(s); s.onended = () => tr.srcs.delete(s);
 }
@@ -553,7 +653,7 @@ function finishRec(){
   const base = (((shift - nudgeFrames(tr)) % n) + n) % n;   // Versatz der Spur berücksichtigen
   const take = new Float32Array(n);
   for (let j = 0; j < n; j++) take[(j + base) % n] = raw[j];
-  tr.undo = { data: (tr.buffer && tr.buffer.length === n) ? new Float32Array(tr.buffer.getChannelData(0)) : null, nudge: tr.nudge };
+  tr.undo = { data: (tr.buffer && tr.buffer.length === n) ? new Float32Array(tr.buffer.getChannelData(0)) : null, nudge: tr.nudge, fx: Object.assign({}, tr.fx) };
   if (tr.buffer && tr.buffer.length === n){   // Overdub: neue Aufnahme dazumischen
     const old = tr.buffer.getChannelData(0);
     for (let j = 0; j < n; j++) take[j] += old[j];
@@ -572,18 +672,20 @@ function undoTrack(i){
     toast('Rückgängig geht nicht mehr, weil Tempo oder Länge geändert wurden.'); return;
   }
   tr.undo = null; tr.pristine = null; tr.nudge = u.nudge;
+  if (u.fx) Object.assign(tr.fx, u.fx);
   if (u.data){
     const buf = ctx.createBuffer(1, u.data.length, ctx.sampleRate);
     buf.getChannelData(0).set(u.data);
     tr.buffer = buf;
   } else tr.buffer = null;
+  updateTrackFx(tr);
   restartTrack(tr); drawWave(tr); updateUI();
 }
 function clearTrack(i){
   const tr = tracks[i];
   if (rec && rec.i === i) rec = null;
   if (bounce){ bounce.delete(i); if (bounce.size === 0) bounce = null; }
-  tr.undo = tr.buffer ? { data: new Float32Array(tr.buffer.getChannelData(0)), nudge: tr.nudge } : null;
+  tr.undo = tr.buffer ? { data: new Float32Array(tr.buffer.getChannelData(0)), nudge: tr.nudge, fx: Object.assign({}, tr.fx) } : null;
   stopSources(tr); tr.buffer = null; tr.pristine = null; tr.nudge = 0; drawWave(tr);
 }
 function restartTrack(tr){
@@ -595,15 +697,19 @@ function restartTrack(tr){
 }
 
 /* ---------- Spuren zusammenfassen ---------- */
-function doBounce(){
+async function doBounce(){
   const idx = [...bounce].sort((a, b) => a - b);
   bounce = null;
   if (rec && idx.includes(rec.i)) rec = null;
+  updateUI();
+  const bufs = idx.map(i => tracks[i].buffer);
+  const datas = await Promise.all(idx.map(i => renderTrack(tracks[i])));   // Spur-Effekte werden eingerechnet
+  if (idx.some((i, k) => tracks[i].buffer !== bufs[k])){ toast('Abgebrochen, eine Spur wurde inzwischen geändert.'); return; }
   const bars = Math.max(...idx.map(i => tracks[i].bars));   // Ergebnis so lang wie die längste Spur
   const n = bars * barFrames(), mix = new Float32Array(n);
-  idx.forEach(i => {
-    const tr = tracks[i], d = tr.buffer.getChannelData(0), m = d.length;
-    const st = ((-nudgeFrames(tr) % m) + m) % m;               // Versatz wird eingerechnet
+  idx.forEach((i, k) => {
+    const tr = tracks[i], d = datas[k], m = d.length;
+    const st = ((-nudgeFrames(tr) % m) + m) % m;               // Verschiebung wird eingerechnet
     for (let j = 0; j < n; j++) mix[j] += d[(j + st) % m] * tr.vol;   // Lautstärke ebenfalls
   });
   const buf = ctx.createBuffer(1, n, ctx.sampleRate);
@@ -611,6 +717,7 @@ function doBounce(){
   idx.forEach((i, k) => {
     const tr = tracks[i];
     tr.buffer = k === 0 ? buf : null; tr.pristine = null; tr.undo = null; tr.nudge = 0;
+    Object.assign(tr.fx, TFX_DEF); updateTrackFx(tr);
     if (k === 0){ tr.bars = bars; tr.vol = 1; tr.slider.value = 1; tr.muted = false; applyGain(tr); }
     restartTrack(tr); drawWave(tr);
   });
@@ -641,13 +748,14 @@ function finishCal(){
 }
 
 /* ---------- Export ---------- */
-function exportWav(){
+async function exportWav(){
   if (!hasAudio()){ toast('Noch keine Spur aufgenommen.'); return; }
   const act = tracks.filter(tr => tr.buffer && !tr.muted);
   if (!act.length){ toast('Alle belegten Spuren sind stummgeschaltet.'); return; }
   const n = Math.max(...act.map(tr => tr.bars)) * barFrames(), sr = ctx.sampleRate, mix = new Float32Array(n);
-  act.forEach(tr => {
-    const d = tr.buffer.getChannelData(0), m = d.length;
+  const datas = await Promise.all(act.map(renderTrack));   // mit den Effekten der Spuren
+  act.forEach((tr, k) => {
+    const d = datas[k], m = d.length;
     const st = ((-nudgeFrames(tr) % m) + m) % m;
     for (let i = 0; i < n; i++) mix[i] += d[(i + st) % m] * tr.vol;
   });
@@ -713,6 +821,7 @@ function updateUI(){
   $('bpm').value = cfg.bpm; $('beats').value = cfg.beats;
   $('countIn').value = cfg.countIn; $('metro').value = cfg.metro;
   $('lat').value = cfg.latency; $('latTxt').textContent = cfg.latency;
+  $('inGain').value = cfg.inGain; $('inGainTxt').textContent = cfg.inGain;
   const sec = (cfg.beats * 60 / cfg.bpm).toFixed(2).replace('.', ',');
   $('loopInfo').textContent = 'Ein Takt dauert ' + sec + ' s · Länge je Spur unten einstellbar' +
     (hasAudio() ? ' · Bei belegten Spuren: Tempo ändert auch die Tonhöhe; eine Spur verlängern wiederholt die Aufnahme, verkürzen schneidet hinten ab.' : '');
@@ -745,6 +854,8 @@ function updateSheet(){
     : (tr.nudge > 0 ? '+' : '') + tr.nudge + ' ms (' + zz + ' Zählzeiten, ' + (tr.nudge < 0 ? 'früher' : 'später') + ')';
   $('shUndo').disabled = !tr.undo;
   $('shClear').disabled = !tr.buffer;
+  $('shBake').disabled = !tr.buffer || !fxSig(tr.fx);
+  if (trFxRefresh) trFxRefresh();
 }
 function setNudge(v){
   if (sheetI < 0) return;
@@ -754,39 +865,68 @@ function setNudge(v){
   drawWave(tr); updateUI();
 }
 const FX_UI = {
-  fxIn:  [['gain','Eingangspegel',0,400,'%'], ['lowcut','Low-Cut (Rumpeln entfernen)',0,400,'Hz'],
+  track: [['lowcut','Low-Cut (Rumpeln entfernen)',0,400,'Hz'],
           ['eqLo','EQ Bässe (200 Hz)',-18,18,'dB'], ['eqMid','EQ Mitten (1 kHz)',-18,18,'dB'], ['eqHi','EQ Höhen (4 kHz)',-18,18,'dB'],
-          ['comp','Kompressor',0,100,'%'],
-          ['drive','Verzerrung',0,100,'%'], ['echo','Echo',0,100,'%'], ['verb','Hall',0,100,'%']],
+          ['comp','Kompressor',0,100,'%'], ['drive','Verzerrung',0,100,'%'], ['echo','Echo',0,100,'%'], ['verb','Hall',0,100,'%']],
   fxOut: [['vol','Gesamtlautstärke',0,150,'%'], ['filter','Filter (links dumpf, rechts dünn)',-100,100,''],
           ['echo','Echo',0,100,'%'], ['verb','Hall',0,100,'%']]
 };
-function buildFxUI(key){
-  const box = $(key);
-  FX_UI[key].forEach(([k, name, min, max, unit]) => {
+let trFxRefresh = null;
+// Baut eine Reglergruppe. get() liefert das Einstellungs-Objekt, changed() wird nach jeder Änderung gerufen.
+function buildFxUI(box, spec, get, changed, defaults){
+  const shows = [];
+  spec.forEach(([k, name, min, max, unit]) => {
     const w = document.createElement('div'); w.className = 'fxr';
     w.innerHTML = '<label>' + name + ': <span></span></label><input type="range" min="' + min + '" max="' + max +
                   '" step="' + (max > 150 ? 5 : 1) + '">';
     const inp = w.querySelector('input'), sp = w.querySelector('span');
     const show = () => {
-      const v = cfg[key][k]; inp.value = v;
+      const o = get(); if (!o) return;
+      const v = o[k]; inp.value = v;
       sp.textContent = k.startsWith('eq') ? (v > 0 ? '+' : '') + v + ' dB'
-        : (v === 0 && k !== 'gain' && k !== 'vol') ? 'aus' : v + (unit ? ' ' + unit : '');
+        : (v === 0 && k !== 'vol') ? 'aus' : v + (unit ? ' ' + unit : '');
     };
-    inp.oninput = () => { cfg[key][k] = Number(inp.value); show(); applyFx(); saveCfg(); };
-    fxShow.push(show); show(); box.appendChild(w);
+    inp.oninput = () => { const o = get(); if (!o) return; o[k] = Number(inp.value); show(); changed(); };
+    shows.push(show); box.appendChild(w);
   });
   const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px';
   row.innerHTML = '<div><label>Echo-Abstand</label><select><option value="4">1/4</option><option value="8">1/8</option>' +
     '<option value="8d">punktierte 1/8</option><option value="16">1/16</option></select></div>' +
     '<button style="align-self:flex-end">Zurücksetzen</button>';
-  const sel = row.querySelector('select'); sel.value = cfg[key].div;
-  sel.onchange = () => { cfg[key].div = sel.value; applyFx(); saveCfg(); };
-  row.querySelector('button').onclick = () => {
-    cfg[key] = Object.assign({}, FX_DEF[key]); sel.value = cfg[key].div;
-    fxShow.forEach(f => f()); applyFx(); saveCfg();
-  };
+  const sel = row.querySelector('select');
+  const refresh = () => { const o = get(); if (!o) return; shows.forEach(f => f()); sel.value = o.div; };
+  sel.onchange = () => { const o = get(); if (!o) return; o.div = sel.value; changed(); };
+  row.querySelector('button').onclick = () => { const o = get(); if (!o) return; Object.assign(o, defaults); refresh(); changed(); };
   box.appendChild(row);
+  refresh();
+  return refresh;
+}
+// Regler gegen versehentliches Verstellen sichern: Antippen bewirkt nichts, nur seitliches Ziehen
+// verändert den Wert, und zwar ausgehend vom aktuellen Stand. Senkrechtes Wischen scrollt die Seite.
+function guardRange(inp){
+  if (inp.parentNode.classList.contains('rg')) return;
+  const w = document.createElement('div'); w.className = 'rg';
+  inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+  let down = false, on = false, sx = 0, sy = 0, v0 = 0;
+  w.addEventListener('pointerdown', e => { down = true; on = false; sx = e.clientX; sy = e.clientY; });
+  w.addEventListener('pointermove', e => {
+    if (!down || inp.disabled) return;
+    if (!on){
+      const dx = Math.abs(e.clientX - sx), dy = Math.abs(e.clientY - sy);
+      if (dx < 8 || dx < dy) return;
+      on = true; sx = e.clientX; v0 = Number(inp.value);
+      try { w.setPointerCapture(e.pointerId); } catch(err){}
+      w.classList.add('act');
+    }
+    const min = Number(inp.min), max = Number(inp.max), step = Number(inp.step) || 1;
+    let v = v0 + (e.clientX - sx) / w.clientWidth * (max - min);
+    v = Math.max(min, Math.min(max, Math.round(v / step) * step));
+    v = Math.round(v * 1000) / 1000;
+    if (Number(inp.value) !== v){ inp.value = v; inp.dispatchEvent(new Event('input')); }
+  });
+  const end = () => { down = false; on = false; w.classList.remove('act'); };
+  w.addEventListener('pointerup', end);
+  w.addEventListener('pointercancel', end);
 }
 
 // Tempo/Zählung ändern, auch mit belegten Spuren:
@@ -824,6 +964,7 @@ function changeTiming(apply, mode, single){
     if (single) restartTrack(tr);
   });
   applyFx();
+  tracks.forEach(tr => { if (tr.chain) setChain(ctx, tr.chain, tr.fx, false); });   // Echo-Zeit folgt dem Tempo
   saveCfg(); buildDots(); updateUI();
   if (!single && wasRunning) start(false).catch(e => toast(e.message));
 }
@@ -884,7 +1025,7 @@ function frame(){
       '<button class="sq mute" aria-label="Stumm">M</button>' +
       '<button class="sq more" aria-label="Spur-Optionen">⋯</button>';
     $('tracks').appendChild(el);
-    const tr = { el, color: COLORS[i], bars: Number((cfg.tb && cfg.tb[i]) || cfg.bars) || 2, sel: el.querySelector('select'), buffer: null, gain: null, vol: 1, muted: false, nudge: 0, undo: null, label: el.querySelector('.wave b'), srcs: new Set(),
+    const tr = { el, color: COLORS[i], bars: Number((cfg.tb && cfg.tb[i]) || cfg.bars) || 2, sel: el.querySelector('select'), buffer: null, gain: null, input: null, chain: null, sig: '', fx: Object.assign({}, TFX_DEF), busy: false, vol: 1, muted: false, nudge: 0, undo: null, label: el.querySelector('.wave b'), srcs: new Set(),
                  canvas: el.querySelector('canvas'), head: el.querySelector('u'), slider: el.querySelector('input') };
     tr.head.style.background = tr.color;
     [1, 2, 4, 8, 16].forEach(b => tr.sel.add(new Option(b + (b === 1 ? ' Takt' : ' Takte'), b)));
@@ -954,8 +1095,10 @@ function frame(){
   $('micOn').onclick = () => ensureMic().catch(e => toast(micError(e)));
   $('device').onchange = e => { if (stream) openMic(e.target.value).catch(err => toast(micError(err))); };
   $('calib').onclick = calibrate;
-  $('export').onclick = exportWav;
-  $('selOk').onclick = () => { if (bounce && bounce.size >= 2) doBounce(); updateUI(); };
+  $('export').onclick = () => exportWav().catch(e => toast('Export fehlgeschlagen: ' + (e && e.message || e)));
+  $('selOk').onclick = () => {
+    if (bounce && bounce.size >= 2) doBounce().then(updateUI).catch(e => toast('Zusammenfassen fehlgeschlagen: ' + (e && e.message || e)));
+  };
   $('selX').onclick = () => { bounce = null; updateUI(); };
   $('aec').onchange = e => {
     cfg.aec = e.target.checked; saveCfg();
@@ -988,7 +1131,15 @@ function frame(){
     monitor = e.target.checked;
     if (monitor) ensureMic().then(applyFx).catch(err => toast(micError(err))); else applyFx();
   };
-  buildFxUI('fxIn'); buildFxUI('fxOut');
+  $('inGain').oninput = e => { cfg.inGain = Number(e.target.value); $('inGainTxt').textContent = cfg.inGain; applyFx(); saveCfg(); };
+  $('shBake').onclick = () => { if (sheetI >= 0) bakeTrack(sheetI); };
+  buildFxUI($('fxOut'), FX_UI.fxOut, () => cfg.fxOut, () => { applyFx(); saveCfg(); }, FX_DEF.fxOut);
+  trFxRefresh = buildFxUI($('fxTr'), FX_UI.track, () => sheetI >= 0 ? tracks[sheetI].fx : null, () => {
+    const tr = tracks[sheetI];
+    updateTrackFx(tr); setLabel(tr, sheetI);
+    $('shBake').disabled = !tr.buffer || !fxSig(tr.fx);
+  }, TFX_DEF);
+  document.querySelectorAll('input[type=range]').forEach(guardRange);
 
   buildDots(); updateUI(); frame();
 })();
