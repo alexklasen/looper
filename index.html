@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#14161a">
+<title>6-Spur Looper</title>
+<style>
+  :root{
+    --bg:#14161a; --panel:#1e2127; --line:#2c3038; --text:#e8eaed; --dim:#8b919c;
+    --rec:#ff4d4d; --accent:#ffb020;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; background:var(--bg); color:var(--text);
+    font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{max-width:640px; margin:0 auto; padding:0 10px 90px; touch-action:manipulation}
+  button,select,input{font:inherit; color:inherit}
+  button{border:0; border-radius:10px; background:var(--line); padding:0; cursor:pointer}
+  button:active{filter:brightness(1.3)}
+  button:disabled,select:disabled,input:disabled{opacity:.4}
+
+  /* Transport */
+  header{position:sticky; top:0; z-index:5; background:var(--bg);
+    display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--line)}
+  #play{width:64px; height:64px; border-radius:50%; background:var(--accent); color:#000; font-size:26px; flex:none}
+  #play.on{background:#fff}
+  #count{flex:1; min-width:0}
+  #beatNum{font-size:40px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums}
+  #beatNum small{font-size:14px; font-weight:500; color:var(--dim); margin-left:8px}
+  #dots{display:flex; gap:5px; margin-top:8px; flex-wrap:wrap}
+  #dots i{width:14px; height:14px; border-radius:50%; background:var(--line)}
+  #dots i.on{background:var(--accent)}
+  #dots i.on.one{background:#fff}
+  #dots.cin i.on{background:var(--rec)}
+
+  /* Einstellungen */
+  .panel{background:var(--panel); border-radius:14px; padding:12px; margin-top:10px}
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  label{display:block; font-size:12px; color:var(--dim); margin-bottom:4px}
+  select,input[type=number]{width:100%; height:44px; background:var(--bg); border:1px solid var(--line);
+    border-radius:10px; padding:0 10px; text-align:center}
+  .bpm{display:flex; gap:6px}
+  .bpm button{width:44px; height:44px; font-size:20px; flex:none}
+  .bpm input{flex:1; min-width:0; font-size:18px; font-weight:600}
+  .full{grid-column:1 / -1}
+  .hint{font-size:12px; color:var(--dim); margin-top:8px}
+  input[type=range]{width:100%; height:32px; margin:0; accent-color:var(--accent)}
+  #meter{height:8px; background:var(--bg); border-radius:4px; overflow:hidden; margin-top:8px}
+  #meter i{display:block; height:100%; width:0; background:#3ddc84}
+  .row{display:flex; gap:8px; align-items:center}
+  .row button{height:44px; padding:0 12px; flex:none}
+  .row > div{flex:1; min-width:0}
+  summary{cursor:pointer; font-weight:600; padding:4px 0}
+
+  /* Spuren */
+  .track{display:grid; grid-template-columns:56px 1fr 44px 44px; gap:8px; align-items:center;
+    background:var(--panel); border-radius:14px; padding:8px; margin-top:8px; border:2px solid transparent}
+  .track .rec{width:56px; height:56px; border-radius:50%; background:var(--bg); border:2px solid var(--line);
+    font-weight:700; font-size:13px; color:var(--rec)}
+  .track .rec::before{content:"REC"}
+  .track.armed{border-color:var(--accent)}
+  .track.armed .rec{animation:blink .4s infinite alternate; border-color:var(--accent)}
+  .track.recording{border-color:var(--rec)}
+  .track.recording .rec{background:var(--rec); color:#fff; border-color:var(--rec)}
+  .track.recording .rec::before,.track.armed .rec::before{content:"■"; font-size:18px}
+  @keyframes blink{to{opacity:.35}}
+  .wave{position:relative; height:34px; background:var(--bg); border-radius:8px; overflow:hidden}
+  .wave canvas{width:100%; height:100%; display:block}
+  .wave b{position:absolute; left:6px; top:2px; font-size:11px; color:var(--dim); font-weight:600}
+  .wave u{position:absolute; top:0; bottom:0; width:2px; background:#fff; left:0; display:none}
+  .running .wave u{display:block}
+  .track .sq{width:44px; height:44px; font-weight:700}
+  .track .mute.on{background:var(--accent); color:#000}
+  .track input[type=range]{height:24px; margin-top:2px}
+
+  footer{display:flex; gap:8px; margin-top:12px}
+  footer button{flex:1; height:46px}
+  #toast{position:fixed; left:10px; right:10px; bottom:14px; background:#fff; color:#000; padding:12px 14px;
+    border-radius:12px; font-size:14px; display:none; z-index:9; max-width:620px; margin:0 auto}
+</style>
+</head>
+<body>
+
+<header>
+  <button id="play" aria-label="Start/Stopp">▶</button>
+  <div id="count">
+    <div id="beatNum">–<small id="barTxt"></small></div>
+    <div id="dots"></div>
+  </div>
+</header>
+
+<div class="panel">
+  <div class="grid">
+    <div class="full">
+      <label>Tempo (BPM)</label>
+      <div class="bpm">
+        <button id="bpmDn" class="lock">−</button>
+        <input id="bpm" class="lock" type="number" min="40" max="240" inputmode="numeric">
+        <button id="bpmUp" class="lock">+</button>
+      </div>
+    </div>
+    <div>
+      <label>Zählzeiten pro Takt</label>
+      <select id="beats" class="lock"></select>
+    </div>
+    <div>
+      <label>Takte pro Loop</label>
+      <select id="bars" class="lock"></select>
+    </div>
+    <div>
+      <label>Einzähler</label>
+      <select id="countIn">
+        <option value="0">kein</option>
+        <option value="1">1 Takt</option>
+        <option value="2">2 Takte</option>
+      </select>
+    </div>
+    <div>
+      <label>Metronom</label>
+      <select id="metro">
+        <option value="on">an</option>
+        <option value="count">nur Einzähler</option>
+        <option value="off">aus</option>
+      </select>
+    </div>
+  </div>
+  <div class="hint" id="loopInfo"></div>
+</div>
+
+<details class="panel">
+  <summary>Mikrofon &amp; Latenz</summary>
+  <div class="row" style="margin-top:8px">
+    <div>
+      <label>Eingang</label>
+      <select id="device"><option value="">– noch nicht aktiviert –</option></select>
+    </div>
+    <button id="micOn" style="align-self:flex-end">Aktivieren</button>
+  </div>
+  <div id="meter"><i></i></div>
+  <div class="row" style="margin-top:12px">
+    <div>
+      <label>Latenzausgleich: <span id="latTxt"></span> ms</label>
+      <input id="lat" type="range" min="0" max="500" step="5">
+    </div>
+    <button id="calib" style="align-self:flex-end">Messen</button>
+  </div>
+  <div class="hint">Klingen Aufnahmen zu spät, Wert erhöhen. „Messen" spielt einen Klick über den Lautsprecher
+    und misst die Verzögerung – dafür Kopfhörer abziehen und Lautstärke aufdrehen.</div>
+</details>
+
+<div id="tracks"></div>
+
+<footer>
+  <button id="export">Mix als WAV</button>
+  <button id="clearAll">Alle Spuren leeren</button>
+</footer>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+const N = 6;
+const COLORS = ['#4fc3f7','#81c784','#ffb74d','#ba68c8','#f06292','#fff176'];
+const $ = id => document.getElementById(id);
+
+const cfg = { bpm:100, beats:4, bars:2, countIn:1, metro:'on', latency:120 };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('looperCfg') || '{}')); } catch(e){}
+function saveCfg(){ try { localStorage.setItem('looperCfg', JSON.stringify(cfg)); } catch(e){} }
+
+let ctx = null, stream = null, micNode = null, capNode = null, master = null, clickGain = null;
+let running = false, origin = 0, nextBeat = 0, timer = null, wakeLock = null;
+let rec = null;   // laufende/vorgemerkte Aufnahme
+let cal = null;   // laufende Latenzmessung
+let level = 0;
+const clicks = new Set();
+const tracks = [];
+
+/* ---------- Zeitrechnung ---------- */
+const beatDur   = () => 60 / cfg.bpm;
+const loopBeats = () => cfg.beats * cfg.bars;
+const loopFrames= () => Math.round(loopBeats() * beatDur() * ctx.sampleRate);
+const loopSec   = () => loopFrames() / ctx.sampleRate;
+function beatTime(k){
+  if (k < 0) return origin + k * beatDur();
+  const lb = loopBeats();
+  return origin + Math.floor(k / lb) * loopSec() + (k % lb) * beatDur();
+}
+const hasAudio = () => tracks.some(t => t.buffer);
+
+/* ---------- Audio-Setup ---------- */
+const WORKLET = `
+class Cap extends AudioWorkletProcessor{
+  constructor(){ super(); this.buf=new Float32Array(2048); this.n=0; this.start=0; }
+  flush(){ this.port.postMessage({f:this.start,d:this.buf.subarray(0,this.n)}); this.buf=new Float32Array(2048); this.n=0; }
+  process(inputs){
+    const ch=inputs[0][0];
+    if(ch){
+      if(this.n+ch.length>this.buf.length) this.flush();
+      if(this.n===0) this.start=currentFrame;
+      this.buf.set(ch,this.n); this.n+=ch.length;
+      if(this.n>=this.buf.length) this.flush();
+    }
+    return true;
+  }
+}
+registerProcessor('cap',Cap);`;
+
+async function ensureCtx(){
+  if (!ctx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC({ latencyHint:'interactive' });
+    master = ctx.createGain(); master.connect(ctx.destination);
+    clickGain = ctx.createGain(); clickGain.gain.value = 0.6; clickGain.connect(ctx.destination);
+    tracks.forEach(tr => { tr.gain = ctx.createGain(); tr.gain.connect(master); applyGain(tr); });
+    const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
+    try {
+      const url = URL.createObjectURL(new Blob([WORKLET], { type:'application/javascript' }));
+      await ctx.audioWorklet.addModule(url);
+      capNode = new AudioWorkletNode(ctx, 'cap',
+        { numberOfInputs:1, numberOfOutputs:1, channelCount:1, channelCountMode:'explicit' });
+      capNode.port.onmessage = e => onChunk(e.data.f, e.data.d);
+    } catch(err){
+      // Fallback für Browser/Umgebungen ohne AudioWorklet
+      capNode = ctx.createScriptProcessor(2048, 1, 1);
+      capNode.onaudioprocess = e => onChunk(
+        Math.round(e.playbackTime * ctx.sampleRate) - 2048,
+        new Float32Array(e.inputBuffer.getChannelData(0)));
+    }
+    capNode.connect(sink);
+  }
+  if (ctx.state !== 'running') await ctx.resume();
+}
+
+async function openMic(deviceId){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    throw new Error('Mikrofon nicht verfügbar – die Seite muss über https oder localhost geöffnet sein.');
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  const audio = { echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1 };
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  stream = await navigator.mediaDevices.getUserMedia({ audio });
+  if (micNode) micNode.disconnect();
+  micNode = ctx.createMediaStreamSource(stream);
+  micNode.connect(capNode);
+  $('micOn').textContent = 'Aktiv';
+  await listDevices();
+}
+async function ensureMic(){
+  await ensureCtx();
+  if (!stream) await openMic('');
+}
+async function listDevices(){
+  if (!stream) return;
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const at = stream.getAudioTracks()[0];
+  const cur = at && at.getSettings ? at.getSettings().deviceId : '';
+  const sel = $('device'); sel.innerHTML = '';
+  devs.forEach((d, i) => {
+    const o = document.createElement('option');
+    o.value = d.deviceId; o.textContent = d.label || ('Mikrofon ' + (i + 1));
+    if (d.deviceId === cur) o.selected = true;
+    sel.appendChild(o);
+  });
+}
+
+/* ---------- Eingangsdaten ---------- */
+function onChunk(f, d){
+  let p = 0;
+  for (let i = 0; i < d.length; i++){ const a = Math.abs(d[i]); if (a > p) p = a; }
+  level = Math.max(p, level * 0.85);
+  const end = f + d.length;
+  if (cal){
+    if (end > cal.sf) cal.chunks.push({ f, d });
+    if (end >= cal.ef) finishCal();
+  }
+  if (rec){
+    if (end > rec.sf) rec.chunks.push({ f, d });
+    if (end >= rec.ef) finishRec();
+  }
+}
+function assemble(chunks, sf, n){
+  const out = new Float32Array(n);
+  for (const c of chunks){
+    const off = c.f - sf;
+    const a = Math.max(0, -off), b = Math.min(c.d.length, n - off);
+    if (b > a) out.set(c.d.subarray(a, b), off + a);
+  }
+  return out;
+}
+
+/* ---------- Transport ---------- */
+function click(t, accent){
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = accent ? 1600 : 1000;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(1, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  o.connect(g); g.connect(clickGain);
+  o.start(t); o.stop(t + 0.06);
+  clicks.add(o); o.onended = () => clicks.delete(o);
+}
+function playTrack(tr, when, offset){
+  const s = ctx.createBufferSource();
+  s.buffer = tr.buffer; s.connect(tr.gain);
+  s.start(when, offset);
+  tr.srcs.add(s); s.onended = () => tr.srcs.delete(s);
+}
+function stopSources(tr){
+  tr.srcs.forEach(s => { try { s.stop(); } catch(e){} });
+  tr.srcs.clear();
+}
+function tick(){
+  const horizon = ctx.currentTime + 0.15;
+  while (beatTime(nextBeat) < horizon){
+    const k = nextBeat, t = beatTime(k);
+    const b = ((k % cfg.beats) + cfg.beats) % cfg.beats;
+    if (k >= 0 && k % loopBeats() === 0)
+      tracks.forEach(tr => { if (tr.buffer) playTrack(tr, t, 0); });
+    if (cfg.metro === 'on' || (cfg.metro === 'count' && k < 0)) click(t, b === 0);
+    nextBeat++;
+  }
+}
+async function start(withCountIn){
+  await ensureCtx();
+  const cb = withCountIn ? cfg.countIn * cfg.beats : 0;
+  origin = ctx.currentTime + 0.12 + cb * beatDur();
+  nextBeat = -cb;
+  running = true;
+  timer = setInterval(tick, 25); tick();
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => wakeLock = l).catch(() => {});
+  updateUI();
+}
+function stop(){
+  running = false;
+  clearInterval(timer);
+  rec = null;
+  tracks.forEach(stopSources);
+  clicks.forEach(o => { try { o.stop(); } catch(e){} });
+  if (wakeLock){ wakeLock.release().catch(() => {}); wakeLock = null; }
+  updateUI();
+}
+
+/* ---------- Aufnahme ---------- */
+async function toggleRec(i){
+  if (rec){ const same = rec.i === i; rec = null; if (same) return; }
+  try { await ensureMic(); } catch(e){ toast(micError(e)); return; }
+  let startTime;
+  if (!running){ await start(true); startTime = origin; }
+  else {
+    const now = ctx.currentTime + 0.03, L = loopSec();
+    startTime = now <= origin ? origin : origin + Math.ceil((now - origin) / L) * L;
+  }
+  const sf = Math.round((startTime + cfg.latency / 1000) * ctx.sampleRate);
+  rec = { i, startTime, sf, ef: sf + loopFrames(), chunks: [] };
+}
+function finishRec(){
+  const r = rec; rec = null;
+  const n = loopFrames(), sr = ctx.sampleRate;
+  const take = assemble(r.chunks, r.sf, n);
+  const fade = Math.min(Math.round(sr * 0.004), n >> 1);
+  for (let j = 0; j < fade; j++){ const g = j / fade; take[j] *= g; take[n - 1 - j] *= g; }
+  const tr = tracks[r.i];
+  if (tr.buffer){                       // Overdub: neue Aufnahme dazumischen
+    const old = tr.buffer.getChannelData(0);
+    for (let j = 0; j < n; j++) take[j] += old[j];
+  }
+  const buf = ctx.createBuffer(1, n, sr);
+  buf.getChannelData(0).set(take);
+  tr.buffer = buf;
+  stopSources(tr);
+  if (running){
+    const now = ctx.currentTime + 0.01, L = loopSec();
+    if (now >= origin) playTrack(tr, now, (now - origin) % L);
+  }
+  drawWave(tr); updateUI();
+}
+
+/* ---------- Latenzmessung ---------- */
+async function calibrate(){
+  if (running) stop();
+  try { await ensureMic(); } catch(e){ toast(micError(e)); return; }
+  const T = ctx.currentTime + 0.3, sr = ctx.sampleRate;
+  click(T, true);
+  const sf = Math.round(T * sr);
+  cal = { sf, ef: sf + Math.round(sr * 0.8), chunks: [] };
+}
+function finishCal(){
+  const c = cal; cal = null;
+  const x = assemble(c.chunks, c.sf, c.ef - c.sf);
+  let max = 0;
+  for (let i = 0; i < x.length; i++){ const a = Math.abs(x[i]); if (a > max) max = a; }
+  if (max < 0.02){ toast('Kein Klick erkannt. Kopfhörer abziehen, Lautstärke erhöhen und erneut messen.'); return; }
+  let idx = 0;
+  while (idx < x.length && Math.abs(x[idx]) < max * 0.5) idx++;
+  cfg.latency = Math.min(500, Math.round(idx / ctx.sampleRate * 1000 / 5) * 5);
+  saveCfg(); updateUI();
+  toast('Gemessene Latenz: ' + cfg.latency + ' ms');
+}
+
+/* ---------- Export ---------- */
+function exportWav(){
+  if (!hasAudio()){ toast('Noch keine Spur aufgenommen.'); return; }
+  const n = loopFrames(), sr = ctx.sampleRate, mix = new Float32Array(n);
+  tracks.forEach(tr => {
+    if (!tr.buffer || tr.muted) return;
+    const d = tr.buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) mix[i] += d[i] * tr.vol;
+  });
+  let peak = 0;
+  for (let i = 0; i < n; i++){ const a = Math.abs(mix[i]); if (a > peak) peak = a; }
+  const g = peak > 1 ? 1 / peak : 1;
+  const dv = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  str(36, 'data'); dv.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, mix[i] * g)) * 32767, true);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([dv.buffer], { type:'audio/wav' }));
+  a.download = 'looper-mix-' + cfg.bpm + 'bpm.wav';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- Oberfläche ---------- */
+function micError(e){
+  if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'))
+    return 'Mikrofonzugriff wurde verweigert. Bitte in den Browser-Einstellungen für diese Seite erlauben.';
+  if (e && e.name === 'NotFoundError') return 'Kein Mikrofon gefunden.';
+  return (e && e.message) || 'Mikrofon konnte nicht geöffnet werden.';
+}
+let toastT = 0;
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(() => t.style.display = 'none', 5000);
+}
+function applyGain(tr){ if (tr.gain) tr.gain.gain.value = tr.muted ? 0 : tr.vol; }
+function drawWave(tr){
+  const c = tr.canvas, dpr = window.devicePixelRatio || 1;
+  const w = c.width = Math.max(1, Math.round(c.clientWidth * dpr));
+  const h = c.height = Math.max(1, Math.round(c.clientHeight * dpr));
+  const g = c.getContext('2d'); g.clearRect(0, 0, w, h);
+  if (!tr.buffer) return;
+  const d = tr.buffer.getChannelData(0), step = d.length / w;
+  g.fillStyle = tr.color;
+  for (let x = 0; x < w; x++){
+    let p = 0;
+    const a = Math.floor(x * step), b = Math.min(d.length, Math.floor((x + 1) * step) + 1);
+    for (let i = a; i < b; i++){ const v = Math.abs(d[i]); if (v > p) p = v; }
+    const bar = Math.max(1, Math.min(1, p * 1.5) * h);
+    g.fillRect(x, (h - bar) / 2, 1, bar);
+  }
+}
+function buildDots(){
+  const el = $('dots'); el.innerHTML = '';
+  for (let i = 0; i < cfg.beats; i++) el.appendChild(document.createElement('i'));
+}
+function updateUI(){
+  $('bpm').value = cfg.bpm; $('beats').value = cfg.beats; $('bars').value = cfg.bars;
+  $('countIn').value = cfg.countIn; $('metro').value = cfg.metro;
+  $('lat').value = cfg.latency; $('latTxt').textContent = cfg.latency;
+  const locked = running || hasAudio();
+  document.querySelectorAll('.lock').forEach(e => e.disabled = locked);
+  const sec = (cfg.beats * cfg.bars * 60 / cfg.bpm).toFixed(2).replace('.', ',');
+  $('loopInfo').textContent = 'Loop-Länge: ' + sec + ' s' +
+    (locked ? ' · Tempo und Zählung sind gesperrt, solange der Looper läuft oder Spuren belegt sind.' : '');
+  $('play').textContent = running ? '■' : '▶';
+  $('play').classList.toggle('on', running);
+  document.body.classList.toggle('running', running);
+  tracks.forEach(tr => {
+    tr.el.querySelector('.mute').classList.toggle('on', tr.muted);
+    tr.el.querySelector('.clear').disabled = !tr.buffer;
+  });
+  if (!running){ $('beatNum').firstChild.nodeValue = '–'; $('barTxt').textContent = ''; }
+}
+function setBpm(v){
+  v = Math.round(Number(v)); if (!isFinite(v)) v = cfg.bpm;
+  cfg.bpm = Math.max(40, Math.min(240, v)); saveCfg(); updateUI();
+}
+
+function frame(){
+  requestAnimationFrame(frame);
+  $('meter').firstElementChild.style.width = Math.min(100, level * 140) + '%';
+  level *= 0.92;
+  const dots = $('dots').children;
+  let cur = -1, cin = false, posPct = 0;
+  if (running && ctx){
+    const t = ctx.currentTime - (ctx.outputLatency || 0), bd = beatDur();
+    if (t < origin){
+      const k = Math.floor((t - origin) / bd);
+      cur = ((k % cfg.beats) + cfg.beats) % cfg.beats; cin = true;
+      if (-k <= cfg.countIn * cfg.beats){
+        $('beatNum').firstChild.nodeValue = String(cur + 1);
+        $('barTxt').textContent = 'Einzählen';
+      }
+    } else {
+      const L = loopSec(), pos = (t - origin) % L;
+      const b = Math.min(loopBeats() - 1, Math.floor(pos / bd));
+      cur = b % cfg.beats; posPct = pos / L * 100;
+      $('beatNum').firstChild.nodeValue = String(cur + 1);
+      $('barTxt').textContent = 'Takt ' + (Math.floor(b / cfg.beats) + 1) + ' / ' + cfg.bars;
+    }
+  }
+  $('dots').classList.toggle('cin', cin);
+  for (let i = 0; i < dots.length; i++) dots[i].className = (i === cur ? 'on' : '') + (i === 0 ? ' one' : '');
+  const now = ctx ? ctx.currentTime : 0;
+  tracks.forEach((tr, i) => {
+    const mine = rec && rec.i === i;
+    tr.el.classList.toggle('armed', !!mine && now < rec.startTime);
+    tr.el.classList.toggle('recording', !!mine && now >= rec.startTime);
+    tr.head.style.left = posPct + '%';
+  });
+}
+
+/* ---------- Aufbau ---------- */
+(function init(){
+  for (let b = 2; b <= 12; b++) $('beats').add(new Option(b, b));
+  [1, 2, 4, 8, 16].forEach(b => $('bars').add(new Option(b, b)));
+
+  for (let i = 0; i < N; i++){
+    const el = document.createElement('div');
+    el.className = 'track';
+    el.innerHTML =
+      '<button class="rec" aria-label="Aufnahme Spur ' + (i + 1) + '"></button>' +
+      '<div><div class="wave"><canvas></canvas><b>' + (i + 1) + '</b><u></u></div>' +
+      '<input type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke"></div>' +
+      '<button class="sq mute" aria-label="Stumm">M</button>' +
+      '<button class="sq clear" aria-label="Spur leeren">✕</button>';
+    $('tracks').appendChild(el);
+    const tr = { el, color: COLORS[i], buffer: null, gain: null, vol: 1, muted: false, srcs: new Set(),
+                 canvas: el.querySelector('canvas'), head: el.querySelector('u') };
+    tr.head.style.background = tr.color;
+    el.querySelector('.rec').onclick = () => toggleRec(i);
+    el.querySelector('.mute').onclick = () => { tr.muted = !tr.muted; applyGain(tr); updateUI(); };
+    el.querySelector('.clear').onclick = () => {
+      if (rec && rec.i === i) rec = null;
+      stopSources(tr); tr.buffer = null; drawWave(tr); updateUI();
+    };
+    el.querySelector('input').oninput = e => { tr.vol = Number(e.target.value); applyGain(tr); };
+    tracks.push(tr);
+  }
+
+  $('play').onclick = () => { if (running) stop(); else start(false).catch(e => toast(e.message)); };
+  $('bpm').onchange = e => setBpm(e.target.value);
+  $('bpmDn').onclick = () => setBpm(cfg.bpm - 1);
+  $('bpmUp').onclick = () => setBpm(cfg.bpm + 1);
+  $('beats').onchange = e => { cfg.beats = Number(e.target.value); saveCfg(); buildDots(); updateUI(); };
+  $('bars').onchange = e => { cfg.bars = Number(e.target.value); saveCfg(); updateUI(); };
+  $('countIn').onchange = e => { cfg.countIn = Number(e.target.value); saveCfg(); };
+  $('metro').onchange = e => { cfg.metro = e.target.value; saveCfg(); };
+  $('lat').oninput = e => { cfg.latency = Number(e.target.value); $('latTxt').textContent = cfg.latency; saveCfg(); };
+  $('micOn').onclick = () => ensureMic().catch(e => toast(micError(e)));
+  $('device').onchange = e => { if (stream) openMic(e.target.value).catch(err => toast(micError(err))); };
+  $('calib').onclick = calibrate;
+  $('export').onclick = exportWav;
+  $('clearAll').onclick = () => {
+    rec = null;
+    tracks.forEach(tr => { stopSources(tr); tr.buffer = null; drawWave(tr); });
+    updateUI();
+  };
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
+    navigator.mediaDevices.addEventListener('devicechange', () => listDevices().catch(() => {}));
+  window.addEventListener('resize', () => tracks.forEach(drawWave));
+
+  buildDots(); updateUI(); frame();
+})();
+</script>
+</body>
+</html>
