@@ -205,39 +205,59 @@ class Cap extends AudioWorkletProcessor{
 }
 registerProcessor('cap',Cap);`;
 
-async function ensureCtx(){
-  if (!ctx){
-    const AC = window.AudioContext || window.webkitAudioContext;
-    ctx = new AC({ latencyHint:'interactive' });
-    master = ctx.createGain(); master.connect(ctx.destination);
-    clickGain = ctx.createGain(); clickGain.gain.value = 0.6; clickGain.connect(ctx.destination);
-    tracks.forEach(tr => { tr.gain = ctx.createGain(); tr.gain.connect(master); applyGain(tr); });
-    const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
-    try {
-      const url = URL.createObjectURL(new Blob([WORKLET], { type:'application/javascript' }));
-      await ctx.audioWorklet.addModule(url);
-      capNode = new AudioWorkletNode(ctx, 'cap',
-        { numberOfInputs:1, numberOfOutputs:1, channelCount:1, channelCountMode:'explicit' });
-      capNode.port.onmessage = e => onChunk(e.data.f, e.data.d);
-    } catch(err){
-      // Fallback für Browser/Umgebungen ohne AudioWorklet
-      capNode = ctx.createScriptProcessor(2048, 1, 1);
-      capNode.onaudioprocess = e => onChunk(
-        Math.round(e.playbackTime * ctx.sampleRate) - 2048,
-        new Float32Array(e.inputBuffer.getChannelData(0)));
-    }
-    capNode.connect(sink);
+let capReady = null;
+const timeout = ms => new Promise(r => setTimeout(r, ms));
+async function setupCapture(){
+  const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
+  try {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type:'application/javascript' }));
+    await Promise.race([
+      ctx.audioWorklet.addModule(url),
+      timeout(3000).then(() => { throw new Error('Worklet-Timeout'); })
+    ]);
+    capNode = new AudioWorkletNode(ctx, 'cap',
+      { numberOfInputs:1, numberOfOutputs:1, channelCount:1, channelCountMode:'explicit' });
+    capNode.port.onmessage = e => onChunk(e.data.f, e.data.d);
+  } catch(err){
+    // Fallback für Browser/Umgebungen ohne AudioWorklet
+    capNode = ctx.createScriptProcessor(2048, 1, 1);
+    capNode.onaudioprocess = e => onChunk(
+      Math.round(e.playbackTime * ctx.sampleRate) - 2048,
+      new Float32Array(e.inputBuffer.getChannelData(0)));
   }
-  if (ctx.state !== 'running') await ctx.resume();
+  capNode.connect(sink);
+}
+// Synchroner Teil: muss direkt im Tipp-Ereignis laufen
+function createCtx(){
+  if (ctx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = new AC({ latencyHint:'interactive' });
+  master = ctx.createGain(); master.connect(ctx.destination);
+  clickGain = ctx.createGain(); clickGain.gain.value = 0.6; clickGain.connect(ctx.destination);
+  tracks.forEach(tr => { tr.gain = ctx.createGain(); tr.gain.connect(master); applyGain(tr); });
+  capReady = setupCapture();
+}
+async function ensureCtx(){
+  createCtx();
+  if (ctx.state !== 'running') await Promise.race([ctx.resume(), timeout(1500)]);
+  await capReady;
 }
 
 async function openMic(deviceId){
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
-    throw new Error('Mikrofon nicht verfügbar – die Seite muss über https oder localhost geöffnet sein.');
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    throw new Error('Mikrofon nicht verfügbar – die Seite muss über https in Chrome geöffnet sein (Adresse: ' + location.protocol + '//…).');
+  createCtx();
   if (stream) stream.getTracks().forEach(t => t.stop());
   const audio = { echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1 };
   if (deviceId) audio.deviceId = { exact: deviceId };
-  stream = await navigator.mediaDevices.getUserMedia({ audio });
+  // Mikrofon-Abfrage zuerst, vor allem anderen
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio });
+  } catch(e){
+    if (e.name !== 'OverconstrainedError' && e.name !== 'TypeError') throw e;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId:{ exact:deviceId } } : true });
+  }
+  await ensureCtx();
   if (micNode) micNode.disconnect();
   micNode = ctx.createMediaStreamSource(stream);
   micNode.connect(capNode);
@@ -245,8 +265,8 @@ async function openMic(deviceId){
   await listDevices();
 }
 async function ensureMic(){
-  await ensureCtx();
   if (!stream) await openMic('');
+  else await ensureCtx();
 }
 async function listDevices(){
   if (!stream) return;
@@ -424,7 +444,8 @@ function exportWav(){
 /* ---------- Oberfläche ---------- */
 function micError(e){
   if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'))
-    return 'Mikrofonzugriff wurde verweigert. Bitte in den Browser-Einstellungen für diese Seite erlauben.';
+    return 'Mikrofon ist blockiert. Schloss-Symbol neben der Adresse → Berechtigungen → Mikrofon erlauben. ' +
+           'Außerdem prüfen: Android-Einstellungen → Apps → Chrome → Berechtigungen → Mikrofon.';
   if (e && e.name === 'NotFoundError') return 'Kein Mikrofon gefunden.';
   return (e && e.message) || 'Mikrofon konnte nicht geöffnet werden.';
 }
