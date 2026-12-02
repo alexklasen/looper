@@ -149,7 +149,7 @@
 </div>
 
 <details class="panel">
-  <summary>Mikrofon &amp; Latenz</summary>
+  <summary>Mikrofon, Ausgabe &amp; Latenz</summary>
   <div class="row" style="margin-top:8px">
     <div>
       <label>Eingang</label>
@@ -157,6 +157,9 @@
     </div>
     <button id="micOn" style="align-self:flex-end">Aktivieren</button>
   </div>
+  <div class="fxr"><label>Ausgabe (Lautsprecher / Kopfhörer)</label>
+    <select id="outDev" disabled><option value="">– erst Mikrofon aktivieren –</option></select></div>
+  <div class="hint" id="outHint"></div>
   <div id="meter"><i></i></div>
   <div class="fxr"><label>Eingangspegel: <span id="inGainTxt"></span> %</label>
     <input id="inGain" type="range" min="0" max="400" step="5"></div>
@@ -529,7 +532,8 @@ async function ensureMic(){
 }
 async function listDevices(){
   if (!stream) return;
-  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const all = await navigator.mediaDevices.enumerateDevices();
+  const devs = all.filter(d => d.kind === 'audioinput');
   const at = stream.getAudioTracks()[0];
   const cur = at && at.getSettings ? at.getSettings().deviceId : '';
   const sel = $('device'); sel.innerHTML = '';
@@ -539,6 +543,20 @@ async function listDevices(){
     if (d.deviceId === cur) o.selected = true;
     sel.appendChild(o);
   });
+  // Ausgänge: nur wählbar, wenn der Browser sie anbietet und das Umschalten unterstützt
+  const can = !!ctx && typeof ctx.setSinkId === 'function';
+  const curOut = (ctx && typeof ctx.sinkId === 'string') ? ctx.sinkId : '';
+  const os = $('outDev'); os.innerHTML = '';
+  os.add(new Option('Standard (vom Gerät gewählt)', ''));
+  if (can) all.filter(d => d.kind === 'audiooutput' && d.deviceId !== 'default').forEach((d, i) => {
+    const o = new Option(d.label || ('Ausgang ' + (i + 1)), d.deviceId);
+    if (d.deviceId === curOut) o.selected = true;
+    os.add(o);
+  });
+  os.disabled = os.options.length < 2;
+  $('outHint').textContent = os.disabled
+    ? 'Dieser Browser bietet hier keine Auswahl an. Der Ausgang wird vom Handy festgelegt.'
+    : 'Nach einem Wechsel des Ausgangs die Latenz neu messen.';
 }
 
 /* ---------- Eingangsdaten ---------- */
@@ -1094,6 +1112,16 @@ function frame(){
   $('lat').oninput = e => { cfg.latency = Number(e.target.value); $('latTxt').textContent = cfg.latency; saveCfg(); };
   $('micOn').onclick = () => ensureMic().catch(e => toast(micError(e)));
   $('device').onchange = e => { if (stream) openMic(e.target.value).catch(err => toast(micError(err))); };
+  $('outDev').onchange = async e => {
+    try {
+      await ensureCtx();
+      await ctx.setSinkId(e.target.value);
+      toast('Ausgang gewechselt. Bitte die Latenz neu messen.');
+    } catch(err){
+      toast('Der Ausgang lässt sich nicht wechseln: ' + (err && err.message || err));
+      listDevices().catch(() => {});
+    }
+  };
   $('calib').onclick = calibrate;
   $('export').onclick = () => exportWav().catch(e => toast('Export fehlgeschlagen: ' + (e && e.message || e)));
   $('selOk').onclick = () => {
