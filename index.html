@@ -67,7 +67,7 @@
   .track.recording .rec{background:var(--rec); color:#fff; border-color:var(--rec)}
   .track.recording .rec::before,.track.armed .rec::before{content:"■"; font-size:18px}
   @keyframes blink{to{opacity:.35}}
-  .wave{position:relative; height:34px; background:var(--bg); border-radius:8px; overflow:hidden}
+  .wave{position:relative; height:40px; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; background:var(--bg); border-radius:8px; overflow:hidden}
   .wave canvas{width:100%; height:100%; display:block}
   .wave b{position:absolute; left:6px; top:2px; font-size:11px; color:var(--dim); font-weight:600}
   .wave u{position:absolute; top:0; bottom:0; width:2px; background:#fff; left:0; display:none}
@@ -78,9 +78,13 @@
 
   footer{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap}
   footer button{flex:1 1 30%; height:46px; padding:0 8px}
-  footer #bounce{flex-basis:100%}
-  footer #bounce.on{background:#fff; color:#000}
-  #toast{position:fixed; left:10px; right:10px; bottom:14px; background:#fff; color:#000; padding:12px 14px;
+  #selBar{position:fixed; left:10px; right:10px; bottom:14px; max-width:620px; margin:0 auto; z-index:8;
+    display:none; align-items:center; gap:10px; background:#fff; color:#000; border-radius:14px; padding:8px 8px 8px 14px}
+  #selBar.on{display:flex}
+  #selBar span{flex:1; font-size:14px; font-weight:600}
+  #selBar button{width:52px; height:48px; font-size:24px; font-weight:700; color:#fff; flex:none}
+  #selOk{background:#1e9e55} #selX{background:#555}
+  #toast{position:fixed; left:10px; right:10px; bottom:84px; background:#fff; color:#000; padding:12px 14px;
     border-radius:12px; font-size:14px; display:none; z-index:9; max-width:620px; margin:0 auto}
 </style>
 </head>
@@ -159,11 +163,13 @@
 <div id="tracks"></div>
 
 <footer>
-  <button id="bounce">Spuren zusammenfassen</button>
   <button id="export">Mix als WAV</button>
   <button id="clearAll">Alle Spuren leeren</button>
 </footer>
 
+<div class="hint" style="margin-top:10px">Spuren zusammenfassen: eine belegte Spur gedrückt halten, weitere antippen, dann ✓.</div>
+
+<div id="selBar"><span id="selTxt"></span><button id="selOk" aria-label="Zusammenfassen">✓</button><button id="selX" aria-label="Abbrechen">✕</button></div>
 <div id="toast"></div>
 
 <script>
@@ -355,7 +361,7 @@ async function start(withCountIn){
   origin = ctx.currentTime + 0.12 + cb * beatDur();
   nextBeat = -cb;
   running = true;
-  timer = setInterval(tick, 25); tick();
+  clearInterval(timer); timer = setInterval(tick, 25); tick();
   if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => wakeLock = l).catch(() => {});
   updateUI();
 }
@@ -395,7 +401,7 @@ function finishRec(){
   }
   const buf = ctx.createBuffer(1, n, sr);
   buf.getChannelData(0).set(take);
-  tr.buffer = buf;
+  tr.buffer = buf; tr.pristine = null;
   restartTrack(tr);
   drawWave(tr); updateUI();
 }
@@ -408,18 +414,6 @@ function restartTrack(tr){
 }
 
 /* ---------- Spuren zusammenfassen ---------- */
-function bounceButton(){
-  if (!bounce){
-    if (tracks.filter(t => t.buffer).length < 2){ toast('Dafür müssen mindestens zwei Spuren belegt sein.'); return; }
-    bounce = new Set();
-    toast('Spuren antippen, die zusammengefasst werden sollen. Sie landen auf der Spur mit der kleinsten Nummer.');
-  } else if (bounce.size < 2){
-    bounce = null;
-  } else {
-    doBounce();
-  }
-  updateUI();
-}
 function doBounce(){
   const idx = [...bounce].sort((a, b) => a - b);
   bounce = null;
@@ -433,7 +427,7 @@ function doBounce(){
   buf.getChannelData(0).set(mix);
   idx.forEach((i, k) => {
     const tr = tracks[i];
-    tr.buffer = k === 0 ? buf : null;
+    tr.buffer = k === 0 ? buf : null; tr.pristine = null;
     if (k === 0){ tr.vol = 1; tr.slider.value = 1; tr.muted = false; applyGain(tr); }
     restartTrack(tr); drawWave(tr);
   });
@@ -525,20 +519,19 @@ function updateUI(){
   $('bpm').value = cfg.bpm; $('beats').value = cfg.beats; $('bars').value = cfg.bars;
   $('countIn').value = cfg.countIn; $('metro').value = cfg.metro;
   $('lat').value = cfg.latency; $('latTxt').textContent = cfg.latency;
-  const locked = running || hasAudio();
-  document.querySelectorAll('.lock').forEach(e => e.disabled = locked);
   const sec = (cfg.beats * cfg.bars * 60 / cfg.bpm).toFixed(2).replace('.', ',');
   $('loopInfo').textContent = 'Loop-Länge: ' + sec + ' s' +
-    (locked ? ' · Tempo und Zählung sind gesperrt, solange der Looper läuft oder Spuren belegt sind.' : '');
+    (hasAudio() ? ' · Bei belegten Spuren: Tempo ändert auch die Tonhöhe, längere Loops wiederholen die Aufnahme, kürzere schneiden hinten ab.' : '');
   $('play').textContent = running ? '■' : '▶';
   $('play').classList.toggle('on', running);
   document.body.classList.toggle('running', running);
   $('aec').checked = !!cfg.aec;
-  const bb = $('bounce');
-  bb.classList.toggle('on', !!bounce);
-  bb.textContent = !bounce ? 'Spuren zusammenfassen'
-    : bounce.size < 2 ? 'Abbrechen (mind. 2 Spuren antippen)'
-    : 'Jetzt auf Spur ' + (Math.min(...bounce) + 1) + ' zusammenfassen';
+  $('selBar').classList.toggle('on', !!bounce);
+  if (bounce){
+    $('selOk').disabled = bounce.size < 2;
+    $('selTxt').textContent = bounce.size < 2 ? 'Weitere Spur antippen'
+      : bounce.size + ' Spuren → Spur ' + (Math.min(...bounce) + 1);
+  }
   tracks.forEach((tr, i) => {
     tr.el.classList.toggle('sel', !!bounce && bounce.has(i));
     tr.el.querySelector('.mute').classList.toggle('on', tr.muted);
@@ -546,9 +539,44 @@ function updateUI(){
   });
   if (!running){ $('beatNum').firstChild.nodeValue = '–'; $('barTxt').textContent = ''; }
 }
+// Tempo/Zählung ändern, auch mit belegten Spuren:
+// 'stretch' = Aufnahmen schneller/langsamer abspielen (Tonhöhe ändert sich mit),
+// 'tile'    = Aufnahmen wiederholen bzw. hinten abschneiden.
+function changeTiming(apply, mode){
+  const wasRunning = running;
+  if (running) stop();
+  const oldN = (ctx && hasAudio()) ? loopFrames() : 0;
+  apply();
+  if (oldN){
+    const n = loopFrames(), sr = ctx.sampleRate;
+    tracks.forEach(tr => {
+      if (!tr.buffer) return;
+      let src = tr.buffer.getChannelData(0);
+      if (mode === 'stretch'){
+        if (tr.pristine) src = tr.pristine; else tr.pristine = new Float32Array(src);
+      } else tr.pristine = null;
+      const m = src.length, out = new Float32Array(n);
+      if (mode === 'stretch'){
+        for (let j = 0; j < n; j++){
+          const x = j * m / n, i0 = Math.floor(x), i1 = (i0 + 1) % m;
+          out[j] = src[i0] + (src[i1] - src[i0]) * (x - i0);
+        }
+      } else {
+        for (let j = 0; j < n; j++) out[j] = src[j % m];
+      }
+      const buf = ctx.createBuffer(1, n, sr);
+      buf.getChannelData(0).set(out);
+      tr.buffer = buf; drawWave(tr);
+    });
+  }
+  saveCfg(); buildDots(); updateUI();
+  if (wasRunning) start(false).catch(e => toast(e.message));
+}
 function setBpm(v){
   v = Math.round(Number(v)); if (!isFinite(v)) v = cfg.bpm;
-  cfg.bpm = Math.max(40, Math.min(240, v)); saveCfg(); updateUI();
+  v = Math.max(40, Math.min(240, v));
+  if (v === cfg.bpm){ updateUI(); return; }
+  changeTiming(() => { cfg.bpm = v; }, 'stretch');
 }
 
 function frame(){
@@ -607,12 +635,33 @@ function frame(){
     el.querySelector('.mute').onclick = () => { tr.muted = !tr.muted; applyGain(tr); updateUI(); };
     el.querySelector('.clear').onclick = () => {
       if (rec && rec.i === i) rec = null;
-      if (bounce) bounce.delete(i);
-      stopSources(tr); tr.buffer = null; drawWave(tr); updateUI();
+      if (bounce){ bounce.delete(i); if (bounce.size === 0) bounce = null; }
+      stopSources(tr); tr.buffer = null; tr.pristine = null; drawWave(tr); updateUI();
     };
-    el.querySelector('.wave').onclick = () => {
+    const wave = el.querySelector('.wave');
+    let lp = 0, lpFired = false, sx = 0, sy = 0;
+    const cancelLp = () => clearTimeout(lp);
+    wave.addEventListener('pointerdown', e => {
+      lpFired = false; sx = e.clientX; sy = e.clientY; cancelLp();
+      lp = setTimeout(() => {
+        lpFired = true;
+        if (!tr.buffer){ toast('Spur ' + (i + 1) + ' ist leer.'); return; }
+        if (!bounce) bounce = new Set();
+        bounce.add(i);
+        if (navigator.vibrate) navigator.vibrate(30);
+        updateUI();
+      }, 500);
+    });
+    wave.addEventListener('pointermove', e => {
+      if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) cancelLp();
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => wave.addEventListener(ev, cancelLp));
+    wave.oncontextmenu = e => e.preventDefault();
+    wave.onclick = () => {
+      if (lpFired){ lpFired = false; return; }
       if (!bounce || !tr.buffer) return;
       if (bounce.has(i)) bounce.delete(i); else bounce.add(i);
+      if (bounce.size === 0) bounce = null;
       updateUI();
     };
     el.querySelector('input').oninput = e => { tr.vol = Number(e.target.value); applyGain(tr); };
@@ -623,8 +672,8 @@ function frame(){
   $('bpm').onchange = e => setBpm(e.target.value);
   $('bpmDn').onclick = () => setBpm(cfg.bpm - 1);
   $('bpmUp').onclick = () => setBpm(cfg.bpm + 1);
-  $('beats').onchange = e => { cfg.beats = Number(e.target.value); saveCfg(); buildDots(); updateUI(); };
-  $('bars').onchange = e => { cfg.bars = Number(e.target.value); saveCfg(); updateUI(); };
+  $('beats').onchange = e => changeTiming(() => { cfg.beats = Number(e.target.value); }, 'tile');
+  $('bars').onchange = e => changeTiming(() => { cfg.bars = Number(e.target.value); }, 'tile');
   $('countIn').onchange = e => { cfg.countIn = Number(e.target.value); saveCfg(); };
   $('metro').onchange = e => { cfg.metro = e.target.value; saveCfg(); };
   $('lat').oninput = e => { cfg.latency = Number(e.target.value); $('latTxt').textContent = cfg.latency; saveCfg(); };
@@ -632,14 +681,15 @@ function frame(){
   $('device').onchange = e => { if (stream) openMic(e.target.value).catch(err => toast(micError(err))); };
   $('calib').onclick = calibrate;
   $('export').onclick = exportWav;
-  $('bounce').onclick = bounceButton;
+  $('selOk').onclick = () => { if (bounce && bounce.size >= 2) doBounce(); updateUI(); };
+  $('selX').onclick = () => { bounce = null; updateUI(); };
   $('aec').onchange = e => {
     cfg.aec = e.target.checked; saveCfg();
     if (stream) openMic($('device').value).catch(err => toast(micError(err)));
   };
   $('clearAll').onclick = () => {
     rec = null; bounce = null;
-    tracks.forEach(tr => { stopSources(tr); tr.buffer = null; drawWave(tr); });
+    tracks.forEach(tr => { stopSources(tr); tr.buffer = null; tr.pristine = null; drawWave(tr); });
     updateUI();
   };
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener)
